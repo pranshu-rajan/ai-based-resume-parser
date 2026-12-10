@@ -1,0 +1,5 @@
+.env
+.venv
+*.db
+resumes
+**/__pycache__

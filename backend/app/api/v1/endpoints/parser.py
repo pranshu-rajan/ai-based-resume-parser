@@ -4,183 +4,188 @@ from pathlib import Path
 from typing import Optional, List
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Header
 from app.models.schemas import ParsedResume, ExperienceItem, EducationItem
+from app.core.embeddings import SemanticSimilarityEngine
+from app.config import settings
 from app.core.extractor import DocumentExtractor
 from app.core.llm import LLMOrchestrator
-from app.utils.sample_data import get_sample_resumes_info
+from app.core.logger import logger
+from app.utils.sample_data import get_sample_resumes_info, get_sample_resumes_dir
+
+COMMON_SKILLS = [
+    "Python",
+    "Java",
+    "JavaScript",
+    "C++",
+    "C#",
+    ".NET",
+    "CI/CD",
+    "Go",
+    "TypeScript",
+    "React",
+    "Node.js",
+    "FastAPI",
+    "Django",
+    "SQL",
+    "PostgreSQL",
+    "MongoDB",
+    "Docker",
+    "Kubernetes",
+    "AWS",
+    "Git",
+    "Machine Learning",
+    "Data Structures",
+    "Algorithms",
+    "HTML",
+    "CSS",
+    "Linux",
+    "PyTorch",
+    "Pandas",
+]
 
 router = APIRouter(prefix="/parser", tags=["Resume Parser"])
 
+
 def extract_resume_with_llm(
-    text: str,
-    filename: str,
-    orchestrator: LLMOrchestrator
+    text: str, filename: str, orchestrator: LLMOrchestrator
 ) -> ParsedResume:
     """Extract structured data from resume text using LLM with heuristic fallback."""
-    system_prompt = """
-    You are an expert ATS and HR intelligence parser.
-    Extract candidate profile details from the resume into valid JSON matching this schema:
-    {
-      "name": "Candidate Full Name",
-      "email": "candidate@example.com",
-      "phone": "+1 234 567 8900",
-      "location": "City, Country",
-      "linkedin": "url or profile handle",
-      "github": "url or username",
-      "portfolio": "url",
-      "summary": "2-3 sentence professional summary",
-      "total_experience_years": 1.5,
-      "skills": ["Python", "FastAPI", "React", "Docker", "SQL"],
-      "experiences": [
-        {
-          "company": "Company Name",
-          "role": "Title",
-          "duration": "Dates (e.g. June 2023 - Present)",
-          "description": "Key responsibilities and accomplishments",
-          "skills_used": ["Skills applied"],
-          "is_internship": false
-        }
-      ],
-      "education": [
-        {
-          "institution": "University / College",
-          "degree": "B.Tech / B.S. / M.S.",
-          "field_of_study": "Computer Science",
-          "graduation_year": "2024",
-          "gpa": "3.8/4.0 or percentage"
-        }
-      ],
-      "projects": ["Project 1 title with brief summary", "Project 2"],
-      "certifications": ["AWS Certified", "TensorFlow"]
-    }
+    if not text.strip():
+        raise ValueError("No readable text was found. Upload a text-based document.")
+    system_prompt = (
+        "Extract resume fields using only verbatim source passages. "
+        "Use null or empty lists for missing fields. Keys: name, email, phone, "
+        "location, linkedin, github, portfolio, summary, skills, projects, "
+        "certifications, experiences (company, role, duration, description), "
+        "education (institution, degree, field_of_study, graduation_year, gpa)."
+    )
 
-    Rules:
-    - Never invent contact info. If not found, set null.
-    - Calculate total_experience_years accurately from tenure dates (use 0.0 or 0.5 for freshers/interns).
-    - Extract hard technical tools and soft skills across the entire document.
-    """
+    extraction_method = "provider"
 
-    def mock_parser(raw_text: str) -> dict:
-        # Heuristic fallback for offline/demo
-        # Extract email via regex
-        email_match = re.search(r'[\w\.-]+@[\w\.-]+\.\w+', raw_text)
-        phone_match = re.search(r'(\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}', raw_text)
-        
-        # Candidate name guess from first lines
-        lines = [line.strip() for line in raw_text.split('\n') if line.strip()]
-        guess_name = Path(filename).stem.split("-")[-1].strip() if "-" in filename else Path(filename).stem
-        if lines and len(lines[0].split()) <= 4:
-            guess_name = lines[0]
-            
-        # Common skill keywords
-        common_skills = [
-            "Python", "Java", "C++", "JavaScript", "TypeScript", "React", "Node.js",
-            "FastAPI", "Django", "SQL", "PostgreSQL", "MongoDB", "Docker", "Kubernetes",
-            "AWS", "Git", "Machine Learning", "Deep Learning", "Data Structures", "Algorithms",
-            "REST APIs", "HTML", "CSS", "Tailwind", "Linux", "PyTorch", "Pandas"
-        ]
-        found_skills = [s for s in common_skills if re.search(rf"\b{re.escape(s)}\b", raw_text, re.IGNORECASE)]
-
+    def fallback(_prompt):
+        nonlocal extraction_method
+        extraction_method = "local"
+        email = re.search(r"[\w.+-]+@[\w.-]+\.\w+", text)
+        lines = [line.strip() for line in text.splitlines() if line.strip()]
+        first = lines[0]
+        skills, _ = SemanticSimilarityEngine.extract_keywords_coverage(
+            text, COMMON_SKILLS
+        )
         return {
-            "name": guess_name,
-            "email": email_match.group(0) if email_match else "candidate@example.com",
-            "phone": phone_match.group(0) if phone_match else "+91 98765 43210",
-            "location": "India",
-            "linkedin": "linkedin.com/in/candidate",
-            "github": "github.com/candidate",
-            "portfolio": None,
-            "summary": lines[1] if len(lines) > 1 else "Motivated software engineer with experience in modern full-stack development.",
-            "total_experience_years": 1.0,
-            "skills": found_skills or ["Python", "Git", "Data Structures", "REST APIs"],
-            "experiences": [
-                {
-                    "company": "Tech Solutions",
-                    "role": "Software Engineering Intern",
-                    "duration": "6 Months",
-                    "description": "Contributed to building backend endpoints and integrating database queries.",
-                    "skills_used": found_skills[:3] if found_skills else ["Python"],
-                    "is_internship": True
-                }
-            ],
-            "education": [
-                {
-                    "institution": "Institute of Engineering & Technology",
-                    "degree": "Bachelor of Technology",
-                    "field_of_study": "Computer Science & Engineering",
-                    "graduation_year": "2025",
-                    "gpa": "8.5 CGPA"
-                }
-            ],
-            "projects": ["AI Resume Intelligence Engine", "Cloud File Storage Service"],
-            "certifications": ["Python Programming Specialist"]
+            "name": (
+                first
+                if re.fullmatch(r"[A-Z][\w'-]+(?: [A-Z][\w'-]+){1,3}", first)
+                else None
+            ),
+            "email": email.group() if email else None,
+            "skills": skills,
         }
 
     data = orchestrator.call_structured_json(
-        system_prompt=system_prompt,
-        user_prompt=f"Resume File: {filename}\nContent:\n{text[:6000]}",
-        mock_fallback_handler=mock_parser
+        system_prompt=system_prompt, user_prompt=text, mock_fallback_handler=fallback
+    )
+    if not isinstance(data, dict):
+        data = fallback(text)
+
+    def quoted(value):
+        return (
+            value.strip()
+            if isinstance(value, str) and value.strip() and value.strip() in text
+            else None
+        )
+
+    def quoted_skill(value):
+        if isinstance(value, str) and value.strip():
+            match = SemanticSimilarityEngine.find_term(text, value.strip())
+            if match:
+                return match.group()
+        return None
+
+    fields = {
+        key: quoted(data.get(key))
+        for key in (
+            "name",
+            "email",
+            "phone",
+            "location",
+            "linkedin",
+            "github",
+            "portfolio",
+            "summary",
+        )
+    }
+    for key in ("skills", "projects", "certifications"):
+        extract = quoted_skill if key == "skills" else quoted
+        fields[key] = [
+            value for item in (data.get(key) or []) if (value := extract(item))
+        ]
+    for key, model in (("experiences", ExperienceItem), ("education", EducationItem)):
+        fields[key] = []
+        for item in data.get(key) or []:
+            if isinstance(item, dict):
+                facts = {k: v for k in model.model_fields if (v := quoted(item.get(k)))}
+                if facts:
+                    fields[key].append(model(**facts))
+    tenure = re.search(
+        r"\b(\d+(?:\.\d+)?)\s+years? (?:of )?(?:professional |work )?experience\b",
+        text,
+        re.I,
+    )
+    return ParsedResume(
+        extraction_method=extraction_method,
+        id=str(uuid.uuid4()),
+        file_name=filename,
+        raw_text=text,
+        total_experience_years=float(tenure[1]) if tenure else None,
+        **fields,
     )
 
-    return ParsedResume(
-        id=str(uuid.uuid4())[:8],
-        file_name=filename,
-        name=data.get("name") or Path(filename).stem,
-        email=data.get("email"),
-        phone=data.get("phone"),
-        location=data.get("location"),
-        linkedin=data.get("linkedin"),
-        github=data.get("github"),
-        portfolio=data.get("portfolio"),
-        summary=data.get("summary"),
-        total_experience_years=float(data.get("total_experience_years", 0.0) or 0.0),
-        skills=data.get("skills", []),
-        experiences=[ExperienceItem(**e) for e in data.get("experiences", [])],
-        education=[EducationItem(**ed) for ed in data.get("education", [])],
-        projects=data.get("projects", []),
-        certifications=data.get("certifications", []),
-        raw_text=text
-    )
 
 @router.get("/samples")
 def list_sample_resumes():
     """List bundled sample resumes from the resumes directory."""
     return get_sample_resumes_info()
 
+
 @router.post("/parse-file", response_model=ParsedResume)
 async def parse_uploaded_file(
     file: UploadFile = File(...),
-    x_api_key: Optional[str] = Header(None, alias="X-Groq-API-Key")
+    x_api_key: Optional[str] = Header(None, alias="X-Groq-API-Key"),
 ):
     """Upload and parse any PDF, DOCX, or TXT resume."""
     try:
-        content_bytes = await file.read()
+        content_bytes = await file.read(settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024 + 1)
         text = DocumentExtractor.extract_text_from_bytes(content_bytes, file.filename)
         if not text.strip():
-            raise HTTPException(status_code=400, detail="Could not extract text from document. Ensure file is not scanned/empty.")
-        
+            raise HTTPException(
+                status_code=400,
+                detail="Could not extract text from document. Ensure file is not scanned/empty.",
+            )
+
         orchestrator = LLMOrchestrator(api_key=x_api_key)
         parsed = extract_resume_with_llm(text, file.filename, orchestrator)
         return parsed
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Parsing error: {str(e)}")
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
 
 @router.post("/parse-sample/{filename}", response_model=ParsedResume)
 def parse_sample_by_name(
-    filename: str,
-    x_api_key: Optional[str] = Header(None, alias="X-Groq-API-Key")
+    filename: str, x_api_key: Optional[str] = Header(None, alias="X-Groq-API-Key")
 ):
     """Load and parse one of the pre-bundled sample resumes on disk."""
-    resumes_dir = Path("resumes")
-    if not resumes_dir.exists():
-        resumes_dir = Path("../resumes")
-        
+    resumes_dir = get_sample_resumes_dir()
     target_path = resumes_dir / filename
-    if not target_path.exists():
-        raise HTTPException(status_code=404, detail=f"Sample resume '{filename}' not found.")
-        
+    if filename not in {sample["filename"] for sample in get_sample_resumes_info()}:
+        raise HTTPException(
+            status_code=404, detail=f"Sample resume '{filename}' not found."
+        )
+
     try:
         text = DocumentExtractor.extract_text_from_path(target_path)
         orchestrator = LLMOrchestrator(api_key=x_api_key)
         parsed = extract_resume_with_llm(text, filename, orchestrator)
         return parsed
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error reading sample resume: {str(e)}")
+        raise HTTPException(
+            status_code=500, detail=f"Error reading sample resume: {str(e)}"
+        )

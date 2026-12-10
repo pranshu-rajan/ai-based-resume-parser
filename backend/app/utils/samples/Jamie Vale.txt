@@ -1,0 +1,3 @@
+Jamie Vale
+Responsible for maintaining SQL reports.
+Built Python tools and tested REST APIs.

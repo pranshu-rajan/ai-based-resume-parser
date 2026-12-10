@@ -12,10 +12,7 @@ from app.models.schemas import JobDescription, ParsedResume, ExperienceItem
 from app.utils.sample_data import SAMPLE_JOBS
 
 def test_extraction_and_scoring():
-    resumes_dir = Path("resumes")
-    if not resumes_dir.exists():
-        resumes_dir = Path("../resumes")
-        
+    resumes_dir = Path(__file__).resolve().parent / "fixtures"
     pdf_files = list(resumes_dir.glob("*.pdf"))
     docx_files = list(resumes_dir.glob("*.docx"))
     

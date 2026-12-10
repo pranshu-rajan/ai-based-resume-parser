@@ -1,5 +1,5 @@
 import React from "react";
-import { X, GitCompare, Check, AlertCircle } from "lucide-react";
+import { X, GitCompare } from "lucide-react";
 import { ResponsiveContainer, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar, Legend } from "recharts";
 
 export default function CandidateComparison({ candidate1, candidate2, onClose }) {

@@ -1,211 +1,171 @@
-import React, { useRef } from "react";
-import { UploadCloud, File, FileText, CheckCircle2, Trash2, Sparkles, FolderArchive } from "lucide-react";
+import { useState } from "react"
+import { evaluateBatchFiles, evaluateBatchSamples } from "../services/api"
+import CandidateLeaderboard from "./CandidateLeaderboard"
 
-export default function ResumeUploader({
-  selectedFiles,
-  setSelectedFiles,
-  sampleResumes,
-  useSampleResumes,
-  setUseSampleResumes,
-  onRunEvaluation,
-  isLoading
-}) {
-  const fileInputRef = useRef(null);
-
-  const handleFileChange = (e) => {
-    if (e.target.files) {
-      const filesArr = Array.from(e.target.files);
-      setSelectedFiles((prev) => [...prev, ...filesArr]);
-      setUseSampleResumes(false);
+export default function ResumeUploader({ job, samples }) {
+  const [files, setFiles] = useState([])
+  const [mode, setMode] = useState("upload")
+  const [rows, setRows] = useState([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  const [drag, setDrag] = useState(false)
+  function reset(next, list) {
+    setMode(next)
+    setFiles(list)
+    setRows([])
+    setError("")
+  }
+  function add(list) {
+    if (!busy && list.length) reset("upload", [...files, ...Array.from(list)])
+  }
+  const items = mode === "upload" ? files : samples
+  async function run(retry) {
+    const indices = items
+      .map((_, i) => i)
+      .filter((i) => !retry || rows[i]?.reason)
+    setBusy(true)
+    setError("")
+    const next = retry ? [...rows] : []
+    const inputs = indices.map((i) => items[i])
+    try {
+      const result =
+        mode === "upload"
+          ? await evaluateBatchFiles(inputs, job)
+          : await evaluateBatchSamples(
+              job,
+              inputs.map((s) => s.filename),
+            )
+      applyResults(result.evaluations, result.failures)
+    } catch (err) {
+      if (err.failures?.length) applyResults([], err.failures)
+      else setError(err.message)
+    } finally {
+      setBusy(false)
     }
-  };
-
-  const handleDrop = (e) => {
-    e.preventDefault();
-    if (e.dataTransfer.files) {
-      const filesArr = Array.from(e.dataTransfer.files);
-      setSelectedFiles((prev) => [...prev, ...filesArr]);
-      setUseSampleResumes(false);
+    function applyResults(evals, failures) {
+      const pending = [
+        ...evals.map((value) => ({
+          name: value.file_name,
+          index: value.input_index,
+          value,
+        })),
+        ...failures.map((f) => ({
+          name: f.filename,
+          index: f.index,
+          reason: f.reason,
+        })),
+      ]
+      for (const [position, i] of indices.entries()) {
+        const name = items[i].filename ?? items[i].name
+        const index = pending.findIndex((r) =>
+          r.index != null ? Number(r.index) === position : r.name === name,
+        )
+        next[i] =
+          index >= 0
+            ? pending.splice(index, 1)[0]
+            : { name, reason: "No result returned." }
+      }
+      setRows(next)
     }
-  };
-
-  const handleSelectSamples = () => {
-    setUseSampleResumes(true);
-    setSelectedFiles([]);
-  };
-
-  const handleRemoveFile = (index) => {
-    setSelectedFiles((prev) => prev.filter((_, i) => i !== index));
-  };
-
+  }
   return (
-    <div className="app-card" style={{ padding: 20 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <div style={{
-            width: 32,
-            height: 32,
-            borderRadius: 8,
-            background: "var(--accent-light)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            color: "var(--accent-primary)"
-          }}>
-            <UploadCloud size={18} />
-          </div>
-          <div>
-            <h2 style={{ fontSize: "1rem", fontWeight: 700 }}>Resume Ingestion Hub</h2>
-            <p style={{ fontSize: "0.78rem", color: "var(--text-secondary)" }}>
-              Upload candidates or evaluate bundled Day 5 test resumes
-            </p>
-          </div>
+    <>
+      <section>
+        <div className="bar">
+          <h2>Resumes</h2>
+          <button
+            disabled={busy || !samples.length}
+            onClick={() => reset("sample", [])}
+          >
+            Try {samples.length} fictional samples
+          </button>
         </div>
-
-        {/* 1-Click Test Button for Day 5 Resumes */}
-        <button
-          onClick={handleSelectSamples}
-          className={`btn ${useSampleResumes ? "btn-primary" : "btn-secondary"}`}
-          style={{ padding: "6px 14px", fontSize: "0.8rem" }}
+        <div
+          className={"drop " + (drag ? "drag" : "")}
+          onDragOver={(e) => {
+            e.preventDefault()
+            setDrag(true)
+          }}
+          onDragLeave={() => setDrag(false)}
+          onDrop={(e) => {
+            e.preventDefault()
+            setDrag(false)
+            add(e.dataTransfer.files)
+          }}
         >
-          <FolderArchive size={14} />
-          <span>Use 4 Day 5 Sample Resumes</span>
-          {useSampleResumes && <CheckCircle2 size={14} />}
-        </button>
-      </div>
-
-      {/* Dropzone */}
-      <div
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={handleDrop}
-        onClick={() => fileInputRef.current?.click()}
-        style={{
-          border: "2px dashed var(--border-subtle)",
-          borderRadius: 12,
-          padding: "24px 16px",
-          textAlign: "center",
-          cursor: "pointer",
-          background: useSampleResumes ? "var(--bg-subtle)" : "#ffffff",
-          transition: "all 0.2s ease"
-        }}
-        onMouseEnter={(e) => (e.currentTarget.style.borderColor = "var(--accent-primary)")}
-        onMouseLeave={(e) => (e.currentTarget.style.borderColor = "var(--border-subtle)")}
-      >
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          accept=".pdf,.docx,.txt"
-          style={{ display: "none" }}
-          onChange={handleFileChange}
+          <label>
+            Choose resumes{" "}
+            <input
+              type="file"
+              multiple
+              accept=".pdf,.docx,.txt"
+              disabled={busy}
+              onChange={(e) => {
+                add(e.target.files)
+                e.target.value = ""
+              }}
+            />
+          </label>
+          <small>Or drop PDF, DOCX, or TXT files here · 15 MB per file · 10 files and 30 MB per batch</small>
+        </div>
+        {items.map((file, i) => (
+          <div className="file" key={i}>
+            <span>
+              {file.filename ?? file.name}
+              <small>
+                {file.size_kb ?? Math.ceil(file.size / 1024)} KB ·{" "}
+                {rows[i]?.reason ||
+                  (rows[i]?.value ? "Reviewed" : busy ? "Processing" : "Ready")}
+              </small>
+            </span>
+            {mode === "upload" && (
+              <button
+                disabled={busy}
+                onClick={() =>
+                  reset(
+                    mode,
+                    files.filter((_, idx) => idx !== i),
+                  )
+                }
+              >
+                Remove
+              </button>
+            )}
+          </div>
+        ))}
+        <div className="actions">
+          <button
+            className="primary"
+            disabled={busy || !job || !items.length}
+            onClick={() => run(false)}
+          >
+            {busy ? "Reviewing…" : "Review resumes"}
+          </button>
+          {rows.some((r) => r.reason) && (
+            <button disabled={busy} onClick={() => run(true)}>
+              Retry failed files
+            </button>
+          )}
+        </div>
+        <p role="status">
+          {busy
+            ? "Reading documents…"
+            : rows.length
+              ? rows.filter((r) => r.value).length +
+                " reviewed · " +
+                rows.filter((r) => r.reason).length +
+                " failed"
+              : ""}
+        </p>
+        {error && <p role="alert">{error}</p>}
+      </section>
+      {rows.some((r) => r.value) && (
+        <CandidateLeaderboard
+          key={rows.map((r) => r.value?.candidate_id).join()}
+          candidates={rows.flatMap((r) => (r.value ? [r.value] : []))}
+          job={job}
         />
-        <div style={{
-          width: 44,
-          height: 44,
-          borderRadius: 12,
-          background: "var(--accent-light)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          color: "var(--accent-primary)",
-          margin: "0 auto 10px"
-        }}>
-          <UploadCloud size={22} />
-        </div>
-        <div style={{ fontSize: "0.9rem", fontWeight: 600, color: "var(--text-primary)" }}>
-          Drag & drop candidate resumes here, or <span style={{ color: "var(--accent-primary)" }}>browse files</span>
-        </div>
-        <div style={{ fontSize: "0.76rem", color: "var(--text-muted)", marginTop: 4 }}>
-          Supports PDF, DOCX, TXT (up to 15MB each) • Layout-aware text extraction
-        </div>
-      </div>
-
-      {/* Selected Sample Resumes Info */}
-      {useSampleResumes && (
-        <div style={{
-          marginTop: 14,
-          padding: 12,
-          background: "var(--accent-light)",
-          border: "1px solid var(--accent-subtle)",
-          borderRadius: 8
-        }}>
-          <div style={{ fontSize: "0.8rem", fontWeight: 700, color: "var(--accent-primary)", marginBottom: 6 }}>
-            Loaded 4 Benchmark Resumes from Day 5 Archive:
-          </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-            {sampleResumes.map((sample, idx) => (
-              <div
-                key={idx}
-                style={{
-                  background: "#ffffff",
-                  padding: "4px 10px",
-                  borderRadius: 6,
-                  border: "1px solid var(--border-subtle)",
-                  fontSize: "0.78rem",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6
-                }}
-              >
-                <FileText size={14} color="var(--accent-primary)" />
-                <span style={{ fontWeight: 600 }}>{sample.name}</span>
-                <span style={{ color: "var(--text-muted)", fontSize: "0.7rem" }}>({sample.size_kb} KB)</span>
-              </div>
-            ))}
-          </div>
-        </div>
       )}
-
-      {/* Selected Uploaded Files List */}
-      {!useSampleResumes && selectedFiles.length > 0 && (
-        <div style={{ marginTop: 14 }}>
-          <div style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: 8 }}>
-            Selected Files ({selectedFiles.length}):
-          </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-            {selectedFiles.map((file, idx) => (
-              <div
-                key={idx}
-                style={{
-                  background: "var(--bg-subtle)",
-                  padding: "4px 10px",
-                  borderRadius: 6,
-                  border: "1px solid var(--border-subtle)",
-                  fontSize: "0.78rem",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8
-                }}
-              >
-                <File size={14} color="var(--accent-primary)" />
-                <span>{file.name}</span>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleRemoveFile(idx);
-                  }}
-                  style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text-muted)" }}
-                >
-                  <Trash2 size={13} />
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Action CTA */}
-      <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 16 }}>
-        <button
-          onClick={onRunEvaluation}
-          disabled={isLoading || (!useSampleResumes && selectedFiles.length === 0)}
-          className="btn btn-primary"
-          style={{ padding: "10px 22px", fontSize: "0.9rem" }}
-        >
-          <Sparkles size={16} />
-          {isLoading ? "Running 5-Pillar AI Evaluation..." : "Run AI Candidate Evaluation"}
-        </button>
-      </div>
-    </div>
-  );
+    </>
+  )
 }

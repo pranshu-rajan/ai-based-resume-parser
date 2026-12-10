@@ -1,19 +1,26 @@
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000/api/v1";
 
 export function getCustomApiKey() {
-  return localStorage.getItem("groq_api_key") || "";
+  localStorage.removeItem("groq_api_key");
+  return sessionStorage.getItem("groq_api_key") || "";
 }
 
 export function setCustomApiKey(key) {
   if (key) {
-    localStorage.setItem("groq_api_key", key);
+    sessionStorage.setItem("groq_api_key", key);
   } else {
-    localStorage.removeItem("groq_api_key");
+    sessionStorage.removeItem("groq_api_key");
   }
+}
+
+export function getDocsUrl() {
+  return API_BASE.replace(/\/api\/v1\/?$/, "") + "/docs";
 }
 
 function getHeaders() {
   const headers = {};
+  const access = sessionStorage.getItem("review_access_key");
+  if (access) headers["X-Review-Key"] = access;
   const key = getCustomApiKey();
   if (key) {
     headers["X-Groq-API-Key"] = key;
@@ -27,7 +34,7 @@ export async function fetchServerHealth() {
     const res = await fetch(`${rootUrl}/health`);
     if (!res.ok) return null;
     return await res.json();
-  } catch (e) {
+  } catch {
     return null;
   }
 }
@@ -49,8 +56,14 @@ export async function parseJobDescription(raw_text, title = "") {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || "Failed to parse job description");
+    throw new Error(err.error?.message || err.detail || "Failed to parse job description");
   }
+  return res.json();
+}
+
+export async function parseSample(filename) {
+  const res = await fetch(API_BASE + "/parser/parse-sample/" + encodeURIComponent(filename), {method: "POST", headers: getHeaders()});
+  if (!res.ok) throw new Error(res.status === 401 ? "Enter the workspace access key in API settings." : "Could not read the selected sample.");
   return res.json();
 }
 
@@ -70,7 +83,7 @@ export async function parseResumeFile(file) {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || "Failed to parse resume file");
+    throw new Error(err.error?.message || err.detail || "Failed to parse resume file");
   }
   return res.json();
 }
@@ -90,7 +103,8 @@ export async function evaluateBatchSamples(job, sampleFilenames, rubric) {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || "Failed to evaluate sample resumes");
+    const detail = err.error?.message ?? err.detail;
+    throw Object.assign(new Error(detail?.message || detail || "Failed to evaluate sample resumes"), { failures: detail?.failures || [] });
   }
   return res.json();
 }
@@ -112,7 +126,8 @@ export async function evaluateBatchFiles(files, job, rubric) {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || "Failed to batch evaluate uploaded files");
+    const detail = err.error?.message ?? err.detail;
+    throw Object.assign(new Error(detail?.message || detail || "Failed to batch evaluate uploaded files"), { failures: detail?.failures || [] });
   }
   return res.json();
 }
@@ -128,7 +143,39 @@ export async function optimizeResumeATS(resume, job) {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || "Failed to run ATS optimizer");
+    throw new Error(err.error?.message || err.detail || "Failed to run ATS optimizer");
   }
   return res.json();
+}
+
+export async function streamOptimizeResumeATS(resume, job, onChunk) {
+  const res = await fetch(`${API_BASE}/ats/stream`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...getHeaders()
+    },
+    body: JSON.stringify({ resume, job })
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error?.message || err.detail || "Failed to stream ATS analysis");
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let fullText = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    const chunk = decoder.decode(value, { stream: true });
+    fullText += chunk;
+    if (onChunk) {
+      onChunk(chunk, fullText);
+    }
+  }
+
+  return fullText;
 }

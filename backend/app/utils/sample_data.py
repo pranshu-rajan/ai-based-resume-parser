@@ -87,21 +87,21 @@ Focus on Python, PyTorch, Scikit-Learn, data modeling, feature engineering, and 
     )
 ]
 
+def get_sample_resumes_dir() -> Path:
+    return Path(__file__).resolve().parent / "samples"
+
+
 def get_sample_resumes_info() -> List[Dict[str, Any]]:
     """Scan the resumes directory for pre-bundled sample resumes."""
-    resumes_dir = Path("resumes")
-    if not resumes_dir.exists():
-        resumes_dir = Path("../resumes")
-    
+    resumes_dir = get_sample_resumes_dir()
     samples = []
     if resumes_dir.exists():
-        for file_path in resumes_dir.iterdir():
-            if file_path.suffix.lower() in [".pdf", ".docx"]:
+        for file_path in sorted(resumes_dir.iterdir()):
+            if file_path.suffix.lower() in [".pdf", ".docx", ".txt"]:
                 samples.append({
                     "name": file_path.stem,
                     "filename": file_path.name,
                     "extension": file_path.suffix.lower(),
                     "size_kb": round(file_path.stat().st_size / 1024, 1),
-                    "path": str(file_path)
                 })
     return samples

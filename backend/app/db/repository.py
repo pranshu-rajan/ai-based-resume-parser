@@ -21,8 +21,7 @@ class DataRepository:
                 raw_text=job.raw_text
             )
             db.add(job_record)
-            db.commit()
-            db.refresh(job_record)
+            db.flush()
         return job_record
 
     @staticmethod
@@ -57,8 +56,7 @@ class DataRepository:
                 raw_text=resume.raw_text if resume else None
             )
             db.add(candidate_record)
-            db.commit()
-            db.refresh(candidate_record)
+            db.flush()
 
         # Create evaluation record
         eval_record = EvaluationModel(
@@ -85,7 +83,7 @@ class DataRepository:
         )
         db.add(eval_record)
         db.commit()
-        db.refresh(eval_record)
+
         return eval_record
 
     @staticmethod

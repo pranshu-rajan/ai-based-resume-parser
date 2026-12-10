@@ -1,0 +1,2 @@
+Morgan Reed
+Developed JavaScript interfaces with React and CSS.

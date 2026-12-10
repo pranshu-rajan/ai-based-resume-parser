@@ -18,6 +18,7 @@ class EducationItem(BaseModel):
     gpa: Optional[str] = None
 
 class ParsedResume(BaseModel):
+    extraction_method: Optional[str] = None
     id: Optional[str] = None
     file_name: Optional[str] = None
     name: Optional[str] = None
@@ -28,7 +29,7 @@ class ParsedResume(BaseModel):
     github: Optional[str] = None
     portfolio: Optional[str] = None
     summary: Optional[str] = None
-    total_experience_years: Optional[float] = 0.0
+    total_experience_years: Optional[float] = None
     skills: List[str] = Field(default_factory=list)
     experiences: List[ExperienceItem] = Field(default_factory=list)
     education: List[EducationItem] = Field(default_factory=list)
@@ -39,8 +40,8 @@ class ParsedResume(BaseModel):
 class JobDescription(BaseModel):
     id: Optional[str] = "custom-jd"
     title: str = "Software Development Engineer"
-    company: Optional[str] = "Tech Corp"
-    role: Optional[str] = "Full Stack Engineer"
+    company: Optional[str] = None
+    role: Optional[str] = None
     required_skills: List[str] = Field(default_factory=list)
     preferred_skills: List[str] = Field(default_factory=list)
     minimum_experience: Optional[float] = None
@@ -64,12 +65,14 @@ class ScoreBreakdown(BaseModel):
     semantic_similarity: float = Field(default=0.0, description="0-100 vector cosine similarity")
 
 class CandidateEvaluation(BaseModel):
+    input_index: Optional[int] = None
     candidate_id: str
     file_name: str
     name: str
     overall_score: float
     match_tier: str  # Strong Fit (>=85), Good Fit (70-84), Partial Fit (50-69), Low Fit (<50)
     score_breakdown: ScoreBreakdown
+    evidence: Dict[str, str] = Field(default_factory=dict)
     matching_skills: List[str] = Field(default_factory=list)
     missing_skills: List[str] = Field(default_factory=list)
     experience_match: bool = True
@@ -85,6 +88,7 @@ class BatchEvaluationResponse(BaseModel):
     job_title: str
     evaluations: List[CandidateEvaluation]
     summary_verdict: str
+    failures: List[Dict[str, str]] = Field(default_factory=list)
 
 class STARImprovement(BaseModel):
     original_bullet: str
@@ -94,9 +98,7 @@ class STARImprovement(BaseModel):
 
 class ATSOptimizationReport(BaseModel):
     candidate_name: str
-    ats_score: float
-    formatting_score: float
-    keyword_match_percentage: float
+    keyword_match_percentage: Optional[float] = None
     critical_missing_keywords: List[str] = Field(default_factory=list)
     found_keywords: List[str] = Field(default_factory=list)
     actionable_fixes: List[str] = Field(default_factory=list)

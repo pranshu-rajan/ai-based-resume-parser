@@ -53,7 +53,7 @@ class SemanticSimilarityEngine:
 
         common_keys = set(vec_r.keys()).intersection(set(vec_j.keys()))
         if not common_keys:
-            return 5.0  # Baseline token floor
+            return 0.0
 
         dot_product = sum(vec_r[k] * vec_j[k] for k in common_keys)
         norm_r = math.sqrt(sum(v ** 2 for v in vec_r.values()))
@@ -63,7 +63,7 @@ class SemanticSimilarityEngine:
             return 0.0
 
         cosine = dot_product / (norm_r * norm_j)
-        scaled = min(100.0, max(0.0, cosine * 160.0))
+        scaled = min(100.0, max(0.0, cosine * 100.0))
         return round(scaled, 2)
 
     @staticmethod
@@ -79,26 +79,11 @@ class SemanticSimilarityEngine:
         missing = []
         lower_resume = resume_text.lower() if resume_text else ""
 
-        for raw_skill in required_skills:
-            skill = raw_skill.strip()
-            if not skill:
-                continue
-
-            low_skill = skill.lower()
-            
-            # Special symbol handling
-            if low_skill in ["c++", "c#", ".net", "ci/cd"]:
-                if low_skill in lower_resume:
-                    matched.append(skill)
-                else:
-                    missing.append(skill)
-            else:
-                escaped = re.escape(low_skill)
-                # Word boundary match where applicable
-                pattern = rf"(?:\b|\s|^){escaped}(?:\b|\s|$)"
-                if re.search(pattern, lower_resume) or low_skill in lower_resume:
-                    matched.append(skill)
-                else:
-                    missing.append(skill)
-
+        for skill in dict.fromkeys(s.strip() for s in required_skills if s.strip()):
+            target = matched if SemanticSimilarityEngine.find_term(lower_resume, skill) else missing
+            target.append(skill)
         return matched, missing
+
+    @staticmethod
+    def find_term(text: str, term: str):
+        return re.search(r"(?<![\w+#])" + re.escape(term) + r"(?![\w+#])", text, re.IGNORECASE)

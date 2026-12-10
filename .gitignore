@@ -45,3 +45,11 @@ yarn-error.log*
 *.swo
 .DS_Store
 Thumbs.db
+
+# Local candidate documents and environment overrides
+/resumes/
+/backend/resumes/
+.env.*
+!.env.example
+.vercel/
+.pytest_cache/

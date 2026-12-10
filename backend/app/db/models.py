@@ -1,8 +1,11 @@
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from sqlalchemy import Column, String, Float, Text, Boolean, DateTime, ForeignKey, JSON
 from sqlalchemy.orm import relationship
 from app.db.session import Base
+
+def utc_now():
+    return datetime.now(timezone.utc)
 
 class JobModel(Base):
     __tablename__ = "jobs"
@@ -17,7 +20,7 @@ class JobModel(Base):
     education_requirements = Column(JSON, default=list)
     responsibilities = Column(JSON, default=list)
     raw_text = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
     evaluations = relationship("EvaluationModel", back_populates="job", cascade="all, delete-orphan")
 
@@ -40,7 +43,7 @@ class CandidateModel(Base):
     projects = Column(JSON, default=list)
     certifications = Column(JSON, default=list)
     raw_text = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
     evaluations = relationship("EvaluationModel", back_populates="candidate", cascade="all, delete-orphan")
 
@@ -68,7 +71,7 @@ class EvaluationModel(Base):
     red_flags = Column(JSON, default=list)
     recommended_interview_questions = Column(JSON, default=list)
     verdict = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
     job = relationship("JobModel", back_populates="evaluations")
     candidate = relationship("CandidateModel", back_populates="evaluations")

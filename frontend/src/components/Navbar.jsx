@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
-import { Sparkles, Key, FileText, Users, ExternalLink, ShieldCheck } from "lucide-react";
-import { getCustomApiKey, fetchServerHealth } from "../services/api";
+import { Sparkles, Key, FileText, Users, ExternalLink } from "lucide-react";
+import { getCustomApiKey, fetchServerHealth, getDocsUrl } from "../services/api";
 
 export default function Navbar({ activeMode, setActiveMode, onOpenApiKeyModal }) {
   const hasCustomKey = Boolean(getCustomApiKey());
@@ -14,7 +14,7 @@ export default function Navbar({ activeMode, setActiveMode, onOpenApiKeyModal })
   const statusLabel = hasCustomKey
     ? "Custom Groq Key: Active"
     : serverHealth && serverHealth.groq_configured
-    ? `Groq (${serverHealth.model || "gpt-oss-120b"}): Shared`
+    ? `Groq (${serverHealth.primary_model || "openai/gpt-oss-120b"}): Shared`
     : "Mode: Demo / Custom Key";
 
   return (
@@ -133,7 +133,7 @@ export default function Navbar({ activeMode, setActiveMode, onOpenApiKeyModal })
           </button>
 
           <a
-            href="http://localhost:8000/docs"
+            href={getDocsUrl()}
             target="_blank"
             rel="noreferrer"
             className="btn btn-ghost"

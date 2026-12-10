@@ -1,5 +1,5 @@
 import React from "react";
-import { X, CheckCircle, AlertCircle, HelpCircle, User, Briefcase, GraduationCap, Mail, Phone, ExternalLink } from "lucide-react";
+import { X, CheckCircle, AlertCircle, HelpCircle, Mail, Phone } from "lucide-react";
 import { ResponsiveContainer, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar } from "recharts";
 
 export default function CandidateModal({ candidate, onClose }) {

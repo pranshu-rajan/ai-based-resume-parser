@@ -115,46 +115,18 @@ class EvaluationEngine:
             req_count = len(job.required_skills) or 1
             skill_pct = min(100.0, max(0.0, (len(matched_skills) / req_count) * 100.0))
             
-            exp_req = float(job.minimum_experience or 0.0)
-            cand_exp = float(resume.total_experience_years or 0.0)
-            
-            if exp_req > 0:
-                exp_pct = min(100.0, max(15.0, (cand_exp / exp_req) * 90.0))
-            else:
-                exp_pct = 85.0
-            
-            edu_score = 85.0 if len(resume.education) > 0 else 70.0
-            impact_score = 75.0 if len(resume.projects) > 0 else 60.0
-            trajectory_score = 80.0
-            
-            red_flags = []
-            if has_injection_attempt:
-                red_flags.append("SECURITY ALERT: Adversarial prompt injection text detected in resume.")
-                skill_pct = max(0.0, skill_pct - 20.0)
-                
-            if len(missing_skills) > 0:
-                red_flags.append(f"Missing core competencies: {', '.join(missing_skills[:3])}")
-
+            experience = resume.total_experience_years
+            minimum = job.minimum_experience
+            experience_match = minimum is not None and experience is not None and experience >= minimum
             return {
-                "skills_score": round(skill_pct, 1),
-                "experience_score": round(exp_pct, 1),
-                "education_score": round(edu_score, 1),
-                "impact_score": round(impact_score, 1),
-                "trajectory_score": round(trajectory_score, 1),
-                "matching_skills": matched_skills or (resume.skills[:5] if resume.skills else []),
-                "missing_skills": missing_skills,
-                "experience_match": cand_exp >= exp_req,
-                "experience_summary": f"Candidate possesses approximately {cand_exp} years experience against {exp_req} year target.",
-                "strengths": [
-                    f"Proficient in {', '.join(resume.skills[:3]) if resume.skills else 'software engineering fundamentals'}",
-                    "Demonstrated project and technical experience"
-                ],
-                "red_flags": red_flags,
-                "recommended_interview_questions": [
-                    f"How have you applied {missing_skills[0] if missing_skills else 'core engineering practices'} in high-concurrency systems?",
-                    "Walk us through the most challenging technical project on your resume and your specific architectural contributions."
-                ],
-                "verdict": f"Candidate demonstrates foundational alignment with {round(skill_pct, 1)}% skills match."
+                "skills_score": skill_pct,
+                "experience_score": min(100, 100 * experience / minimum) if experience is not None and minimum else 0,
+                "education_score": 0, "impact_score": 0, "trajectory_score": 0,
+                "experience_match": experience_match,
+                "experience_summary": f"{experience:g} years stated." if experience is not None else "Tenure unspecified.",
+                "strengths": [], "red_flags": [],
+                "recommended_interview_questions": ["Which work example best illustrates your experience with this role's requirements?"],
+                "verdict": f"{len(matched_skills)} required terms located in the resume."
             }
 
         eval_data = self.llm.call_structured_json(
@@ -164,7 +136,7 @@ class EvaluationEngine:
         )
 
         # Enforce strict float bounds 0.0 - 100.0
-        def safe_score(val, default=70.0) -> float:
+        def safe_score(val, default=0.0) -> float:
             try:
                 num = float(val)
                 return max(0.0, min(100.0, num))
@@ -211,8 +183,9 @@ class EvaluationEngine:
             overall_score=overall_score,
             match_tier=tier,
             score_breakdown=breakdown,
-            matching_skills=eval_data.get("matching_skills", matched_skills),
-            missing_skills=eval_data.get("missing_skills", missing_skills),
+            evidence={skill: next((line.strip() for line in resume_raw.splitlines() if SemanticSimilarityEngine.find_term(line, skill)), skill) for skill in matched_skills},
+            matching_skills=matched_skills,
+            missing_skills=missing_skills,
             experience_match=bool(eval_data.get("experience_match", True)),
             experience_summary=eval_data.get("experience_summary", ""),
             strengths=eval_data.get("strengths", []),
