@@ -171,7 +171,7 @@ def health_check():
             for table in ("jobs", "candidates", "evaluations"):
                 conn.execute(text(f"SELECT id FROM {table} LIMIT 0"))
             if engine.dialect.name == "postgresql":
-                conn.execute(text("SELECT version FROM schema_revisions WHERE version=1")).scalar_one()
+                conn.execute(text("SELECT version FROM schema_revisions WHERE version=2")).scalar_one()
             db_healthy = True
     except Exception:
         logger.warning("Database readiness probe failed")

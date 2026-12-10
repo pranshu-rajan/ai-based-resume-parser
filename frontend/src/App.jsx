@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react"
+import { lazy, Suspense, useEffect, useState } from "react"
 import JobSelector from "./components/JobSelector"
 import ResumeUploader from "./components/ResumeUploader"
-import ATSOptimizerView from "./components/ATSOptimizerView"
+
 import ApiKeyModal from "./components/ApiKeyModal"
 import { fetchJobTemplates, fetchSampleResumes } from "./services/api"
+
+const ATSOptimizerView = lazy(() => import("./components/ATSOptimizerView"))
 
 function useCatalogue(fetchItems) {
   const [items, setItems] = useState([])
@@ -79,11 +81,13 @@ export default function App() {
             samples={samples.items}
           />
         ) : (
+          <Suspense fallback={<p role="status">Loading resume editor…</p>}>
           <ATSOptimizerView
             key={JSON.stringify(job)}
             job={job}
             samples={samples.items}
           />
+          </Suspense>
         )}
       </main>
       {settings && <ApiKeyModal onClose={() => showSettings(false)} />}

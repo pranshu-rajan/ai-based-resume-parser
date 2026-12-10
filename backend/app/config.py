@@ -1,5 +1,8 @@
+import json
 import os
-from pydantic_settings import BaseSettings
+from typing import Annotated, Any
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, NoDecode
 from pathlib import Path
 from dotenv import load_dotenv, find_dotenv
 
@@ -25,12 +28,32 @@ class Settings(BaseSettings):
     # Host & CORS
     HOST: str = "0.0.0.0"
     PORT: int = 8000
-    CORS_ORIGINS: list[str] = [
+    CORS_ORIGINS: Annotated[list[str], NoDecode] = [
         "http://localhost:3000",
         "http://localhost:5173",
         "http://127.0.0.1:5173",
         "http://localhost:8080",
     ]
+
+    @field_validator("CORS_ORIGINS", mode="before")
+    @classmethod
+    def parse_cors_origins(cls, value: Any) -> list[str]:
+        if isinstance(value, str):
+            raw = value.strip()
+            if not raw:
+                return []
+            if raw.startswith("["):
+                parsed = json.loads(raw)
+                if isinstance(parsed, list):
+                    return [str(item).strip() for item in parsed if str(item).strip()]
+            return [
+                origin.strip().strip("\"'")
+                for origin in raw.split(",")
+                if origin.strip().strip("\"'")
+            ]
+        if isinstance(value, (list, tuple, set)):
+            return [str(item).strip() for item in value if str(item).strip()]
+        return value
     
     # Upload limits & Performance
     MAX_UPLOAD_SIZE_MB: int = 15

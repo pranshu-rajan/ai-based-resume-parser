@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, Float, Text, Boolean, DateTime, ForeignKey, JSON
+from sqlalchemy import Index, Column, String, Float, Text, Boolean, DateTime, ForeignKey, JSON
 from sqlalchemy.orm import relationship
 from app.db.session import Base
 
@@ -9,6 +9,7 @@ def utc_now():
 
 class JobModel(Base):
     __tablename__ = "jobs"
+    __table_args__ = (Index("ix_jobs_title_company", "title", "company"),)
 
     id = Column(String(64), primary_key=True, default=lambda: str(uuid.uuid4()))
     title = Column(String(255), nullable=False)
@@ -49,6 +50,7 @@ class CandidateModel(Base):
 
 class EvaluationModel(Base):
     __tablename__ = "evaluations"
+    __table_args__ = (Index("ix_evaluations_created_at", "created_at"), Index("ix_evaluations_candidate_id", "candidate_id"), Index("ix_evaluations_job_id", "job_id"))
 
     id = Column(String(64), primary_key=True, default=lambda: str(uuid.uuid4()))
     job_id = Column(String(64), ForeignKey("jobs.id"), nullable=True)

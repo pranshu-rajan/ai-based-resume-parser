@@ -1,3 +1,4 @@
+from threading import BoundedSemaphore
 from pathlib import Path
 from typing import List, Optional
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -20,6 +21,18 @@ from app.utils.sample_data import get_sample_resumes_info, get_sample_resumes_di
 from app.api.v1.endpoints.parser import extract_resume_with_llm
 
 router = APIRouter(prefix="/match", tags=["Matching & Evaluation"])
+
+# Shared across batch requests in a single application process.
+workers = ThreadPoolExecutor(max_workers=settings.MAX_CONCURRENT_EVALUATIONS)
+batch_slots = BoundedSemaphore(2)
+
+def reserve_batch_slot():
+    if not batch_slots.acquire(blocking=False):
+        raise HTTPException(503, detail="Review capacity is busy. Please retry shortly.")
+    try:
+        yield
+    finally:
+        batch_slots.release()
 
 class SingleEvaluationRequest(BaseModel):
     resume: ParsedResume
@@ -54,7 +67,7 @@ def evaluate_single_candidate(
     persist(db, request.job, eval_result)
     return eval_result
 
-@router.post("/batch-evaluate-samples", response_model=BatchEvaluationResponse)
+@router.post("/batch-evaluate-samples", response_model=BatchEvaluationResponse, dependencies=[Depends(reserve_batch_slot)])
 def evaluate_samples_batch(
     request: BatchSampleEvaluationRequest,
     x_api_key: Optional[str] = Header(None, alias="X-Groq-API-Key"),
@@ -92,19 +105,17 @@ def evaluate_samples_batch(
             return str(err) if isinstance(err, ValueError) else "Unable to process this document."
 
     # Bounded concurrent execution
-    max_workers = min(len(target_files) or 1, settings.MAX_CONCURRENT_EVALUATIONS)
-    with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        future_map = {executor.submit(process_file, f): f for f in target_files}
-        for future in as_completed(future_map):
-            eval_res = future.result()
-            if isinstance(eval_res, str):
-                failures.append({"filename": str(future_map[future].name), "reason": eval_res})
-            else:
-                try:
-                    persist(db, request.job, eval_res)
-                    evaluations.append(eval_res)
-                except HTTPException as exc:
-                    failures.append({"filename": eval_res.file_name, "reason": exc.detail})
+    future_map = {workers.submit(process_file, f): f for f in target_files}
+    for future in as_completed(future_map):
+        eval_res = future.result()
+        if isinstance(eval_res, str):
+            failures.append({"filename": str(future_map[future].name), "reason": eval_res})
+        else:
+            try:
+                persist(db, request.job, eval_res)
+                evaluations.append(eval_res)
+            except HTTPException as exc:
+                failures.append({"filename": eval_res.file_name, "reason": exc.detail})
 
     # Sort descending by overall score
     evaluations.sort(key=lambda x: x.overall_score, reverse=True)
@@ -123,7 +134,7 @@ def evaluate_samples_batch(
         summary_verdict=summary
     )
 
-@router.post("/batch-evaluate-files", response_model=BatchEvaluationResponse)
+@router.post("/batch-evaluate-files", response_model=BatchEvaluationResponse, dependencies=[Depends(reserve_batch_slot)])
 def evaluate_uploaded_files_batch(
     files: List[UploadFile] = File(...),
     job_json: str = Form(...),
@@ -154,19 +165,12 @@ def evaluate_uploaded_files_batch(
 
     # Read uploaded bytes into memory (within limit)
     failures = []
-    file_payloads = []
     if len(files) > 10 or sum(file.size or 0 for file in files) > 30 * 1024 * 1024:
         raise HTTPException(413, detail="Upload up to 10 files and 30 MB per batch.")
-    for input_index, file in enumerate(files):
+    def process_upload(file: UploadFile):
+        filename = file.filename
         try:
             content_bytes = file.file.read(DocumentExtractor.MAX_FILE_BYTES + 1)
-            file_payloads.append((input_index, file.filename, content_bytes))
-        except Exception as e:
-            failures.append({"filename": file.filename, "reason": "Unable to read file.", "index": str(input_index)})
-            logger.warning(f"Failed to read file {file.filename}: {e}")
-
-    def process_upload(filename: str, content_bytes: bytes):
-        try:
             text = DocumentExtractor.extract_text_from_bytes(content_bytes, filename)
             parsed = extract_resume_with_llm(text, filename, orchestrator)
             return engine.evaluate_candidate(parsed, job, rubric)
@@ -174,20 +178,18 @@ def evaluate_uploaded_files_batch(
             logger.error(f"Error processing uploaded resume {filename}: {err}")
             return str(err) if isinstance(err, ValueError) else "Unable to process this document."
 
-    max_workers = min(len(file_payloads) or 1, settings.MAX_CONCURRENT_EVALUATIONS)
-    with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        future_map = {executor.submit(process_upload, fn, b): (index, fn) for index, fn, b in file_payloads}
-        for future in as_completed(future_map):
-            eval_res = future.result()
-            if isinstance(eval_res, str):
-                failures.append({"filename": future_map[future][1], "reason": eval_res, "index": str(future_map[future][0])})
-            else:
-                eval_res.input_index = future_map[future][0]
-                try:
-                    persist(db, job, eval_res)
-                    evaluations.append(eval_res)
-                except HTTPException as exc:
-                    failures.append({"filename": eval_res.file_name, "reason": exc.detail, "index": str(eval_res.input_index)})
+    future_map = {workers.submit(process_upload, file): (index, file.filename) for index, file in enumerate(files)}
+    for future in as_completed(future_map):
+        eval_res = future.result()
+        if isinstance(eval_res, str):
+            failures.append({"filename": future_map[future][1], "reason": eval_res, "index": str(future_map[future][0])})
+        else:
+            eval_res.input_index = future_map[future][0]
+            try:
+                persist(db, job, eval_res)
+                evaluations.append(eval_res)
+            except HTTPException as exc:
+                failures.append({"filename": eval_res.file_name, "reason": exc.detail, "index": str(eval_res.input_index)})
 
     evaluations.sort(key=lambda x: x.overall_score, reverse=True)
     top_cand = evaluations[0].name if evaluations else "None"
