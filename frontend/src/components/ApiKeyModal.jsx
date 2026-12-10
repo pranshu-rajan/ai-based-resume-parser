@@ -2,9 +2,7 @@ import { useEffect, useState } from "react"
 import Dialog from "./Dialog"
 import {
   fetchGroqModels,
-  getCustomApiKey,
   getGroqModel,
-  setCustomApiKey,
   setGroqModel,
   verifyGroqKey,
 } from "../services/api"
@@ -17,7 +15,6 @@ const FALLBACK_MODELS = [
 ]
 
 export default function ApiKeyModal({ onClose }) {
-  const [key, setKey] = useState(getCustomApiKey)
   const [model, setModel] = useState(getGroqModel)
   const [models, setModels] = useState(FALLBACK_MODELS)
   const [access, setAccess] = useState(() => sessionStorage.getItem("review_access_key") || "")
@@ -36,13 +33,13 @@ export default function ApiKeyModal({ onClose }) {
 
   async function handleVerify() {
     setTesting(true)
-    setStatus("Verifying Groq API key…")
+    setStatus("Testing server Groq connection…")
     try {
       sessionStorage.setItem("review_access_key", access.trim())
-      const result = await verifyGroqKey(key.trim())
-      setStatus(result.detail || (result.valid ? "Groq API key verified." : "Invalid Groq API key."))
+      const result = await verifyGroqKey()
+      setStatus(result.detail || (result.valid ? "Server Groq connection verified." : "Server Groq key is not configured or invalid."))
     } catch (err) {
-      setStatus(err.message || "Could not verify Groq API key.")
+      setStatus(err.message || "Could not verify server Groq connection.")
     } finally {
       setTesting(false)
     }
@@ -54,7 +51,6 @@ export default function ApiKeyModal({ onClose }) {
         onSubmit={(e) => {
           e.preventDefault()
           sessionStorage.setItem("review_access_key", access.trim())
-          setCustomApiKey(key.trim())
           setGroqModel(model)
           onClose()
         }}
@@ -68,17 +64,6 @@ export default function ApiKeyModal({ onClose }) {
             autoComplete="off"
             value={access}
             onChange={(e) => setAccess(e.target.value)}
-          />
-        </label>
-        <label htmlFor="personal-groq-key">
-          Personal Groq key
-          <input
-            id="personal-groq-key"
-            name="personal_groq_key"
-            type="password"
-            autoComplete="off"
-            value={key}
-            onChange={(e) => setKey(e.target.value)}
           />
         </label>
         <label htmlFor="groq-model-select">
@@ -98,14 +83,14 @@ export default function ApiKeyModal({ onClose }) {
           </select>
         </label>
         <p>
-          Your key and model choice stay in this tab for the session and are
-          sent to the backend when you run a review. Leave blank to use the
-          server configuration.
+          All AI features use the server&apos;s configured Groq API key — no
+          personal Groq key is required. Choose a Groq model for this session or
+          enter the workspace access key if prompted.
         </p>
         {status && <p role="status">{status}</p>}
         <div className="actions">
           <button type="button" disabled={testing} onClick={handleVerify}>
-            {testing ? "Testing…" : "Test Groq key"}
+            {testing ? "Testing…" : "Test Groq connection"}
           </button>
           <button className="primary">Save settings</button>
         </div>

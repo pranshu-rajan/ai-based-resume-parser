@@ -33,10 +33,6 @@ function getHeaders() {
   const headers = {};
   const access = sessionStorage.getItem("review_access_key");
   if (access) headers["X-Review-Key"] = access;
-  const key = getCustomApiKey();
-  if (key) {
-    headers["X-Groq-API-Key"] = key;
-  }
   const model = getGroqModel();
   if (model) {
     headers["X-Groq-Model"] = model;
@@ -202,14 +198,10 @@ export async function fetchGroqModels() {
   return res.json();
 }
 
-export async function verifyGroqKey(customKey = "") {
-  const headers = { ...getHeaders() };
-  if (customKey) {
-    headers["X-Groq-API-Key"] = customKey;
-  }
+export async function verifyGroqKey() {
   const res = await fetch(`${API_BASE}/groq/verify`, {
     method: "POST",
-    headers,
+    headers: getHeaders(),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
