@@ -150,6 +150,7 @@ def list_sample_resumes():
 async def parse_uploaded_file(
     file: UploadFile = File(...),
     x_api_key: Optional[str] = Header(None, alias="X-Groq-API-Key"),
+    x_groq_model: Optional[str] = Header(None, alias="X-Groq-Model"),
 ):
     """Upload and parse any PDF, DOCX, or TXT resume."""
     try:
@@ -161,7 +162,7 @@ async def parse_uploaded_file(
                 detail="Could not extract text from document. Ensure file is not scanned/empty.",
             )
 
-        orchestrator = LLMOrchestrator(api_key=x_api_key)
+        orchestrator = LLMOrchestrator(api_key=x_api_key, model=x_groq_model)
         parsed = extract_resume_with_llm(text, file.filename, orchestrator)
         return parsed
     except ValueError as e:
@@ -170,7 +171,9 @@ async def parse_uploaded_file(
 
 @router.post("/parse-sample/{filename}", response_model=ParsedResume)
 def parse_sample_by_name(
-    filename: str, x_api_key: Optional[str] = Header(None, alias="X-Groq-API-Key")
+    filename: str,
+    x_api_key: Optional[str] = Header(None, alias="X-Groq-API-Key"),
+    x_groq_model: Optional[str] = Header(None, alias="X-Groq-Model"),
 ):
     """Load and parse one of the pre-bundled sample resumes on disk."""
     resumes_dir = get_sample_resumes_dir()
@@ -182,7 +185,7 @@ def parse_sample_by_name(
 
     try:
         text = DocumentExtractor.extract_text_from_path(target_path)
-        orchestrator = LLMOrchestrator(api_key=x_api_key)
+        orchestrator = LLMOrchestrator(api_key=x_api_key, model=x_groq_model)
         parsed = extract_resume_with_llm(text, filename, orchestrator)
         return parsed
     except Exception as e:

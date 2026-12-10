@@ -13,6 +13,18 @@ export function setCustomApiKey(key) {
   }
 }
 
+export function getGroqModel() {
+  return sessionStorage.getItem("groq_model") || "";
+}
+
+export function setGroqModel(model) {
+  if (model) {
+    sessionStorage.setItem("groq_model", model);
+  } else {
+    sessionStorage.removeItem("groq_model");
+  }
+}
+
 export function getDocsUrl() {
   return API_BASE.replace(/\/api\/v1\/?$/, "") + "/docs";
 }
@@ -24,6 +36,10 @@ function getHeaders() {
   const key = getCustomApiKey();
   if (key) {
     headers["X-Groq-API-Key"] = key;
+  }
+  const model = getGroqModel();
+  if (model) {
+    headers["X-Groq-Model"] = model;
   }
   return headers;
 }
@@ -178,4 +194,58 @@ export async function streamOptimizeResumeATS(resume, job, onChunk) {
   }
 
   return fullText;
+}
+
+export async function fetchGroqModels() {
+  const res = await fetch(`${API_BASE}/groq/models`);
+  if (!res.ok) throw new Error("Failed to fetch Groq models");
+  return res.json();
+}
+
+export async function verifyGroqKey(customKey = "") {
+  const headers = { ...getHeaders() };
+  if (customKey) {
+    headers["X-Groq-API-Key"] = customKey;
+  }
+  const res = await fetch(`${API_BASE}/groq/verify`, {
+    method: "POST",
+    headers,
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error?.message || err.detail || "Failed to verify Groq API key");
+  }
+  return res.json();
+}
+
+export async function generateInterviewQuestions(resume, job, missingSkills = []) {
+  const res = await fetch(`${API_BASE}/match/interview-questions`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...getHeaders(),
+    },
+    body: JSON.stringify({ resume, job, missing_skills: missingSkills }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error?.message || err.detail || "Failed to generate interview questions");
+  }
+  return res.json();
+}
+
+export async function aiOptimizeResumeATS(resume, job) {
+  const res = await fetch(`${API_BASE}/ats/ai-optimize`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...getHeaders(),
+    },
+    body: JSON.stringify({ resume, job }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error?.message || err.detail || "Failed to run AI resume enhancement");
+  }
+  return res.json();
 }

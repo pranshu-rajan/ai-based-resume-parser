@@ -57,10 +57,11 @@ def persist(db, job, evaluation):
 def evaluate_single_candidate(
     request: SingleEvaluationRequest,
     x_api_key: Optional[str] = Header(None, alias="X-Groq-API-Key"),
+    x_groq_model: Optional[str] = Header(None, alias="X-Groq-Model"),
     db: Session = Depends(get_db)
 ):
     """Evaluate a single parsed resume against the provided Job Description."""
-    orchestrator = LLMOrchestrator(api_key=x_api_key)
+    orchestrator = LLMOrchestrator(api_key=x_api_key, model=x_groq_model)
     engine = EvaluationEngine(orchestrator)
     eval_result = engine.evaluate_candidate(request.resume, request.job, request.rubric or RubricWeights())
     
@@ -71,13 +72,14 @@ def evaluate_single_candidate(
 def evaluate_samples_batch(
     request: BatchSampleEvaluationRequest,
     x_api_key: Optional[str] = Header(None, alias="X-Groq-API-Key"),
+    x_groq_model: Optional[str] = Header(None, alias="X-Groq-Model"),
     db: Session = Depends(get_db)
 ):
     """
     Evaluate multiple bundled sample resumes in batch concurrently against a Job Description.
     """
     resumes_dir = get_sample_resumes_dir()
-    orchestrator = LLMOrchestrator(api_key=x_api_key)
+    orchestrator = LLMOrchestrator(api_key=x_api_key, model=x_groq_model)
     engine = EvaluationEngine(orchestrator)
     rubric = request.rubric or RubricWeights()
     
@@ -140,6 +142,7 @@ def evaluate_uploaded_files_batch(
     job_json: str = Form(...),
     rubric_json: Optional[str] = Form(None),
     x_api_key: Optional[str] = Header(None, alias="X-Groq-API-Key"),
+    x_groq_model: Optional[str] = Header(None, alias="X-Groq-Model"),
     db: Session = Depends(get_db)
 ):
     """
@@ -158,7 +161,7 @@ def evaluate_uploaded_files_batch(
         except ValueError as err:
             raise HTTPException(422, detail="Invalid rubric.") from err
 
-    orchestrator = LLMOrchestrator(api_key=x_api_key)
+    orchestrator = LLMOrchestrator(api_key=x_api_key, model=x_groq_model)
     engine = EvaluationEngine(orchestrator)
     evaluations: List[CandidateEvaluation] = []
 
@@ -205,3 +208,70 @@ def evaluate_uploaded_files_batch(
         evaluations=evaluations,
         summary_verdict=summary
     )
+
+
+class InterviewQuestionsRequest(BaseModel):
+    resume: ParsedResume
+    job: JobDescription
+    missing_skills: Optional[List[str]] = None
+
+
+@router.post("/interview-questions")
+def generate_interview_questions(
+    request: InterviewQuestionsRequest,
+    x_api_key: Optional[str] = Header(None, alias="X-Groq-API-Key"),
+    x_groq_model: Optional[str] = Header(None, alias="X-Groq-Model"),
+):
+    """Generate role-specific interview questions using Groq based on resume and job requirements."""
+    orchestrator = LLMOrchestrator(api_key=x_api_key, model=x_groq_model)
+    missing = request.missing_skills or []
+    used_fallback = {"value": False}
+
+    def fallback(_text):
+        used_fallback["value"] = True
+        questions = []
+        for skill in (missing or request.job.required_skills)[:3]:
+            questions.append(
+                {
+                    "focus_area": skill,
+                    "question": f"Walk through a concrete project where you applied {skill} or a closely related technology, and explain the key trade-offs you made.",
+                    "what_to_look_for": f"Hands-on depth with {skill}, clear ownership, and measurable outcomes.",
+                }
+            )
+        questions.append(
+            {
+                "focus_area": request.job.title,
+                "question": f"Which responsibility in the {request.job.title} role aligns most closely with your past work, and where would you expect to ramp up?",
+                "what_to_look_for": "Self-awareness, realistic ramp-up plan, and relevant examples from their resume.",
+            }
+        )
+        return {"questions": questions}
+
+    system_prompt = (
+        "You are a technical interviewer. Generate 5 targeted interview questions for a candidate "
+        "based strictly on their resume and the target job description. Return JSON with key "
+        "'questions' as a list of objects, each having 'focus_area', 'question', and 'what_to_look_for'."
+    )
+    user_prompt = (
+        f"Job Title: {request.job.title}\n"
+        f"Required Skills: {', '.join(request.job.required_skills)}\n"
+        f"Unmatched Skills: {', '.join(missing) or 'None'}\n"
+        f"Candidate Name: {request.resume.name or request.resume.file_name or 'Candidate'}\n"
+        f"Resume Text:\n{(request.resume.raw_text or '')[:6000]}"
+    )
+
+    result = orchestrator.call_structured_json(
+        system_prompt=system_prompt,
+        user_prompt=user_prompt,
+        mock_fallback_handler=fallback,
+    )
+    questions = result.get("questions") if isinstance(result, dict) else []
+    if not isinstance(questions, list):
+        questions = []
+    return {
+        "candidate_name": request.resume.name or request.resume.file_name or "Candidate",
+        "job_title": request.job.title,
+        "model": orchestrator.model or settings.DEFAULT_GROQ_MODEL,
+        "source": "fallback" if used_fallback["value"] else "groq",
+        "questions": questions,
+    }

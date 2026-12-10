@@ -23,6 +23,7 @@ def get_job_templates():
 def parse_job_description(
     request: ParseJDRequest,
     x_api_key: Optional[str] = Header(None, alias="X-Groq-API-Key"),
+    x_groq_model: Optional[str] = Header(None, alias="X-Groq-Model"),
 ):
     """
     Extract structured criteria from any pasted job description using LLM.
@@ -32,7 +33,7 @@ def parse_job_description(
             status_code=400, detail="Job description text cannot be empty."
         )
 
-    orchestrator = LLMOrchestrator(api_key=x_api_key)
+    orchestrator = LLMOrchestrator(api_key=x_api_key, model=x_groq_model)
 
     system_prompt = (
         "Extract verbatim job requirements as a JSON object with title, company, role, "

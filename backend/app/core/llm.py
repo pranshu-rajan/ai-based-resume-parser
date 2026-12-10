@@ -7,14 +7,44 @@ from app.config import settings
 from app.core.logger import logger
 
 class LLMOrchestrator:
-    def __init__(self, api_key: Optional[str] = None):
+    def __init__(self, api_key: Optional[str] = None, model: Optional[str] = None):
         self.api_key = api_key or settings.GROQ_API_KEY
+        self.model = (model or "").strip() or None
         self.client = None
         if self.api_key:
             try:
                 self.client = Groq(api_key=self.api_key)
             except Exception as e:
                 logger.warning(f"Groq client initialization warning: {e}")
+
+    def verify_key(self) -> Dict[str, Any]:
+        """Validate the configured Groq API key and list available chat models."""
+        if not self.client:
+            return {
+                "valid": False,
+                "model_count": 0,
+                "available_models": [],
+                "detail": "No Groq API key configured.",
+            }
+        try:
+            models_page = self.client.models.list()
+            model_ids = sorted(
+                m.id for m in getattr(models_page, "data", []) if getattr(m, "id", None)
+            )
+            return {
+                "valid": True,
+                "model_count": len(model_ids),
+                "available_models": model_ids,
+                "detail": f"Groq API key verified ({len(model_ids)} models available).",
+            }
+        except Exception as e:
+            logger.warning(f"Groq key verification failed: {e}")
+            return {
+                "valid": False,
+                "model_count": 0,
+                "available_models": [],
+                "detail": f"Groq key verification failed: {e}",
+            }
 
     def call_structured_json(
         self,
@@ -32,7 +62,7 @@ class LLMOrchestrator:
                 return mock_fallback_handler(user_prompt)
             raise ValueError("No Groq API key configured. Provide an API key in settings or UI.")
 
-        target_model = model or settings.DEFAULT_GROQ_MODEL
+        target_model = model or self.model or settings.DEFAULT_GROQ_MODEL
         messages = [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt}
@@ -83,7 +113,7 @@ class LLMOrchestrator:
             yield "No Groq API key configured. Provide an API key in settings or UI."
             return
 
-        target_model = model or settings.DEFAULT_GROQ_MODEL
+        target_model = model or self.model or settings.DEFAULT_GROQ_MODEL
         messages = [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt}

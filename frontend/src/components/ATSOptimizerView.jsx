@@ -1,5 +1,6 @@
 import { useState } from "react"
 import {
+  aiOptimizeResumeATS,
   parseResumeFile,
   parseSample,
   optimizeResumeATS,
@@ -14,6 +15,8 @@ export default function ATSOptimizerView({ job, samples }) {
   const [notes, setNotes] = useState("")
   const [draft, setDraft] = useState("")
   const [edits, setEdits] = useState([])
+  const [aiSummary, setAiSummary] = useState("")
+  const [aiSource, setAiSource] = useState("")
   async function load(read) {
     setBusy("Reading document…")
     setError("")
@@ -22,6 +25,8 @@ export default function ATSOptimizerView({ job, samples }) {
     setNotes("")
     setDraft("")
     setEdits([])
+    setAiSummary("")
+    setAiSource("")
     try {
       const result = await read()
       setResume(result)
@@ -51,6 +56,32 @@ export default function ATSOptimizerView({ job, samples }) {
           })),
         )
       }
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy("")
+    }
+  }
+  async function enhanceWithGroq() {
+    setBusy("Enhancing resume with Groq…")
+    setError("")
+    const input = { ...resume, raw_text: draft }
+    try {
+      const result = await aiOptimizeResumeATS(input, job)
+      setReport(result)
+      setAiSummary(result.tailored_summary || "")
+      setAiSource(
+        result.source === "groq"
+          ? `Groq (${result.model})`
+          : "Local fallback (no Groq key)",
+      )
+      setEdits(
+        (result.star_improvements || []).map((item) => ({
+          ...item,
+          text: item.improved_bullet,
+          status: "pending",
+        })),
+      )
     } catch (err) {
       setError(err.message)
     } finally {
@@ -140,6 +171,8 @@ export default function ATSOptimizerView({ job, samples }) {
                     setReport(null)
                     setNotes("")
                     setEdits([])
+                    setAiSummary("")
+                    setAiSource("")
                   }}
                 />
               </label>
@@ -151,6 +184,12 @@ export default function ATSOptimizerView({ job, samples }) {
                 onClick={() => review()}
               >
                 Review against role
+              </button>
+              <button
+                disabled={!!busy || !job || !draft.trim()}
+                onClick={enhanceWithGroq}
+              >
+                AI Enhance (Groq)
               </button>
               <button
                 disabled={!!busy || !job || !draft.trim()}
@@ -183,6 +222,15 @@ export default function ATSOptimizerView({ job, samples }) {
             </div>
           </div>
           {!edits.length && <p>No introductory phrases flagged for editing.</p>}
+        </section>
+      )}
+      {aiSummary && (
+        <section>
+          <div className="bar">
+            <h2>Tailored summary</h2>
+            {aiSource && <small>{aiSource}</small>}
+          </div>
+          <p>{aiSummary}</p>
         </section>
       )}
       {!!edits.length && (

@@ -1,7 +1,10 @@
 import re
-from fastapi import APIRouter
+from typing import Optional
+from fastapi import APIRouter, Header
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
+from app.config import settings
+from app.core.llm import LLMOrchestrator
 from app.models.schemas import (
     ParsedResume,
     JobDescription,
@@ -77,3 +80,71 @@ def stream_ats_optimization(request: OptimizeRequest):
             yield f"Original: {item.original_bullet}\nSuggested edit: {item.improved_bullet}\n"
 
     return StreamingResponse(sections(), media_type="text/plain")
+
+
+@router.post("/ai-optimize")
+def ai_optimize_for_ats(
+    request: OptimizeRequest,
+    x_api_key: Optional[str] = Header(None, alias="X-Groq-API-Key"),
+    x_groq_model: Optional[str] = Header(None, alias="X-Groq-Model"),
+):
+    """Use Groq to generate a tailored summary and STAR bullet rewrites grounded in the resume."""
+    base_report = optimize_for_ats(request)
+    orchestrator = LLMOrchestrator(api_key=x_api_key, model=x_groq_model)
+    used_fallback = {"value": False}
+
+    def fallback(_text):
+        used_fallback["value"] = True
+        return {
+            "tailored_summary": "",
+            "star_improvements": [item.model_dump() for item in base_report.star_improvements],
+            "actionable_fixes": base_report.actionable_fixes,
+        }
+
+    system_prompt = (
+        "You are an ethical ATS resume editor. Never invent skills, employers, metrics, or experiences "
+        "not present in the candidate's resume. Return strict JSON with keys: "
+        "'tailored_summary' (2-3 concise sentences grounded in the resume for the target role), "
+        "'star_improvements' (list of up to 4 objects with 'original_bullet' matching an exact line "
+        "from the resume, 'improved_bullet', 'metrics_added' as string, and 'rationale'), and "
+        "'actionable_fixes' (list of up to 3 concise positioning tips)."
+    )
+    user_prompt = (
+        f"Target Role: {request.job.title}\n"
+        f"Required Skills: {', '.join(request.job.required_skills)}\n"
+        f"Missing Skills: {', '.join(base_report.critical_missing_keywords)}\n"
+        f"Resume Text:\n{(request.resume.raw_text or '')[:6000]}"
+    )
+
+    ai_result = orchestrator.call_structured_json(
+        system_prompt=system_prompt,
+        user_prompt=user_prompt,
+        mock_fallback_handler=fallback,
+    )
+
+    raw_improvements = ai_result.get("star_improvements") if isinstance(ai_result, dict) else []
+    star_improvements = []
+    if isinstance(raw_improvements, list):
+        for item in raw_improvements:
+            if isinstance(item, dict) and item.get("original_bullet") and item.get("improved_bullet"):
+                star_improvements.append(
+                    STARImprovement(
+                        original_bullet=str(item["original_bullet"]).strip(),
+                        improved_bullet=str(item["improved_bullet"]).strip(),
+                        metrics_added=str(item.get("metrics_added") or "").strip(),
+                        rationale=str(item.get("rationale") or "Stronger action-oriented phrasing.").strip(),
+                    ).model_dump()
+                )
+
+    actionable = ai_result.get("actionable_fixes") if isinstance(ai_result, dict) else None
+    if not isinstance(actionable, list):
+        actionable = base_report.actionable_fixes
+
+    return {
+        **base_report.model_dump(),
+        "tailored_summary": str(ai_result.get("tailored_summary") or "").strip() if isinstance(ai_result, dict) else "",
+        "star_improvements": star_improvements or [item.model_dump() for item in base_report.star_improvements],
+        "actionable_fixes": [str(x).strip() for x in actionable if str(x).strip()],
+        "model": orchestrator.model or settings.DEFAULT_GROQ_MODEL,
+        "source": "fallback" if used_fallback["value"] else "groq",
+    }
