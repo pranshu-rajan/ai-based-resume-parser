@@ -17,7 +17,6 @@ const FALLBACK_MODELS = [
 export default function ApiKeyModal({ onClose }) {
   const [model, setModel] = useState(getGroqModel)
   const [models, setModels] = useState(FALLBACK_MODELS)
-  const [access, setAccess] = useState(() => sessionStorage.getItem("review_access_key") || "")
   const [status, setStatus] = useState("")
   const [testing, setTesting] = useState(false)
 
@@ -35,7 +34,6 @@ export default function ApiKeyModal({ onClose }) {
     setTesting(true)
     setStatus("Testing server Groq connection…")
     try {
-      sessionStorage.setItem("review_access_key", access.trim())
       const result = await verifyGroqKey()
       setStatus(result.detail || (result.valid ? "Server Groq connection verified." : "Server Groq key is not configured or invalid."))
     } catch (err) {
@@ -50,22 +48,10 @@ export default function ApiKeyModal({ onClose }) {
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          sessionStorage.setItem("review_access_key", access.trim())
           setGroqModel(model)
           onClose()
         }}
       >
-        <label htmlFor="workspace-access-key">
-          Workspace access key
-          <input
-            id="workspace-access-key"
-            name="workspace_access_key"
-            type="password"
-            autoComplete="off"
-            value={access}
-            onChange={(e) => setAccess(e.target.value)}
-          />
-        </label>
         <label htmlFor="groq-model-select">
           Groq model
           <select
@@ -83,9 +69,9 @@ export default function ApiKeyModal({ onClose }) {
           </select>
         </label>
         <p>
-          All AI features use the server&apos;s configured Groq API key — no
-          personal Groq key is required. Choose a Groq model for this session or
-          enter the workspace access key if prompted.
+          All AI features run directly on the server&apos;s configured Groq API
+          key — no API or access key is required. Choose a Groq model for this
+          session or test the connection below.
         </p>
         {status && <p role="status">{status}</p>}
         <div className="actions">

@@ -275,3 +275,65 @@ def generate_interview_questions(
         "source": "fallback" if used_fallback["value"] else "groq",
         "questions": questions,
     }
+
+
+class CompareCandidatesRequest(BaseModel):
+    candidate_a: ParsedResume
+    candidate_b: ParsedResume
+    job: JobDescription
+
+
+@router.post("/compare-ai")
+def compare_candidates_with_groq(
+    request: CompareCandidatesRequest,
+    x_api_key: Optional[str] = Header(None, alias="X-Groq-API-Key"),
+    x_groq_model: Optional[str] = Header(None, alias="X-Groq-Model"),
+):
+    """Synthesize a side-by-side hiring panel comparison of two candidates using Groq."""
+    orchestrator = LLMOrchestrator(api_key=x_api_key, model=x_groq_model)
+    used_fallback = {"value": False}
+    name_a = request.candidate_a.name or request.candidate_a.file_name or "Candidate A"
+    name_b = request.candidate_b.name or request.candidate_b.file_name or "Candidate B"
+
+    def fallback(_text):
+        used_fallback["value"] = True
+        return {
+            "winner_recommendation": f"Compare {name_a} and {name_b} directly against the required skills for {request.job.title}.",
+            "tradeoffs": [
+                f"{name_a} vs {name_b}: review verified skill evidence and project scope side by side.",
+            ],
+            "hiring_panel_notes": "Use targeted technical questions to validate depth on any unmatched required skills.",
+        }
+
+    system_prompt = (
+        "You are a principal hiring panel advisor. Compare two candidates strictly based on their resumes "
+        "against the target job description. Never invent facts. Return JSON with keys: "
+        "'winner_recommendation' (concise 2-sentence verdict), "
+        "'tradeoffs' (list of 2-3 short comparison points), and "
+        "'hiring_panel_notes' (1-2 sentences on what to probe next)."
+    )
+    user_prompt = (
+        f"Job Title: {request.job.title}\n"
+        f"Required Skills: {', '.join(request.job.required_skills)}\n\n"
+        f"--- {name_a} ---\n{(request.candidate_a.raw_text or '')[:3500]}\n\n"
+        f"--- {name_b} ---\n{(request.candidate_b.raw_text or '')[:3500]}"
+    )
+
+    result = orchestrator.call_structured_json(
+        system_prompt=system_prompt,
+        user_prompt=user_prompt,
+        mock_fallback_handler=fallback,
+    )
+    tradeoffs = result.get("tradeoffs") if isinstance(result, dict) else []
+    if not isinstance(tradeoffs, list):
+        tradeoffs = []
+    return {
+        "candidate_a": name_a,
+        "candidate_b": name_b,
+        "job_title": request.job.title,
+        "model": orchestrator.model or settings.DEFAULT_GROQ_MODEL,
+        "source": "fallback" if used_fallback["value"] else "groq",
+        "winner_recommendation": str(result.get("winner_recommendation") or "").strip() if isinstance(result, dict) else "",
+        "tradeoffs": [str(t).strip() for t in tradeoffs if str(t).strip()],
+        "hiring_panel_notes": str(result.get("hiring_panel_notes") or "").strip() if isinstance(result, dict) else "",
+    }

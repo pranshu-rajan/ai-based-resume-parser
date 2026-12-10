@@ -42,11 +42,6 @@ async def enterprise_security_and_observability(request: Request, call_next):
         size = request.headers.get("content-length", "")
         if size.isdecimal() and int(size) > 32 * 1024 * 1024:
             return JSONResponse(status_code=413, content={"detail": "Request exceeds 32 MB."})
-        key = os.getenv("REVIEW_ACCESS_KEY", "")
-        if (key or os.getenv("RENDER") == "true") and not (
-            key and secrets.compare_digest(key.encode(), request.headers.get("X-Review-Key", "").encode())
-        ):
-            return JSONResponse(status_code=401, content={"detail": "Enter the workspace access key in API settings."})
 
     # 2. Rate Limiting Defense (IP-based sliding window)
     client_ip = request.client.host if request.client else "unknown"

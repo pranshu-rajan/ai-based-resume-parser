@@ -62,3 +62,39 @@ def test_ats_ai_optimize_fallback():
     assert data["found_keywords"] == ["FastAPI"]
     assert data["critical_missing_keywords"] == ["SQL"]
     assert len(data["star_improvements"]) == 1
+
+
+def test_compare_ai_fallback_no_review_key_required(monkeypatch):
+    monkeypatch.setenv("RENDER", "true")
+    with patch.object(settings, "GROQ_API_KEY", ""):
+        res = client.post(
+            "/api/v1/match/compare-ai",
+            json={
+                "candidate_a": {"file_name": "a.txt", "name": "Alice", "raw_text": "Python FastAPI"},
+                "candidate_b": {"file_name": "b.txt", "name": "Bob", "raw_text": "Java Spring"},
+                "job": {"title": "Backend Engineer", "required_skills": ["Python", "FastAPI"]},
+            },
+        )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["source"] == "fallback"
+    assert data["candidate_a"] == "Alice"
+    assert data["candidate_b"] == "Bob"
+    assert data["winner_recommendation"]
+
+
+def test_cover_letter_fallback():
+    with patch.object(settings, "GROQ_API_KEY", ""):
+        res = client.post(
+            "/api/v1/ats/cover-letter",
+            json={
+                "resume": {"file_name": "alex.txt", "name": "Alex", "raw_text": "Built FastAPI services."},
+                "job": {"title": "Backend Engineer", "required_skills": ["FastAPI", "SQL"]},
+                "tone": "executive",
+            },
+        )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["source"] == "fallback"
+    assert data["tone"] == "executive"
+    assert "FastAPI" in data["cover_letter"]

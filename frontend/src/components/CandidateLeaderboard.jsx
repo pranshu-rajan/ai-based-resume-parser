@@ -1,6 +1,6 @@
 import { useState } from "react"
 import Dialog from "./Dialog"
-import { generateInterviewQuestions } from "../services/api"
+import { compareCandidatesAI, generateInterviewQuestions } from "../services/api"
 
 function exportRows(candidates) {
   const field = (value) =>
@@ -37,11 +37,30 @@ export default function CandidateLeaderboard({ candidates, job }) {
   const [questionsData, setQuestionsData] = useState(null)
   const [questionsBusy, setQuestionsBusy] = useState(false)
   const [questionsError, setQuestionsError] = useState("")
+  const [compareData, setCompareData] = useState(null)
+  const [compareBusy, setCompareBusy] = useState(false)
+  const [compareError, setCompareError] = useState("")
 
   function openCandidates(list) {
     setQuestionsData(null)
     setQuestionsError("")
+    setCompareData(null)
+    setCompareError("")
     open(list)
+  }
+
+  async function handleCompareAI(a, b) {
+    if (!a?.parsed_resume || !b?.parsed_resume) return
+    setCompareBusy(true)
+    setCompareError("")
+    try {
+      const result = await compareCandidatesAI(a.parsed_resume, b.parsed_resume, job)
+      setCompareData(result)
+    } catch (err) {
+      setCompareError(err.message || "Could not synthesize comparison.")
+    } finally {
+      setCompareBusy(false)
+    }
   }
 
   async function handleGenerateQuestions(candidate) {
@@ -178,6 +197,39 @@ export default function CandidateLeaderboard({ candidates, job }) {
                       <small>Look for: {q.what_to_look_for}</small>
                     </article>
                   ))}
+                </div>
+              )}
+            </div>
+          )}
+          {opened.length === 2 && opened[0].parsed_resume && opened[1].parsed_resume && (
+            <div className="criterion">
+              <div className="bar">
+                <h3>Hiring panel synthesis</h3>
+                <button
+                  type="button"
+                  disabled={compareBusy}
+                  onClick={() => handleCompareAI(opened[0], opened[1])}
+                >
+                  {compareBusy ? "Synthesizing…" : "Compare with Groq"}
+                </button>
+              </div>
+              {compareError && <p role="alert">{compareError}</p>}
+              {compareData && (
+                <div>
+                  <small>
+                    Source: {compareData.source === "groq" ? `Groq (${compareData.model})` : "Heuristic fallback"}
+                  </small>
+                  <p><strong>Recommendation:</strong> {compareData.winner_recommendation}</p>
+                  {compareData.tradeoffs?.length > 0 && (
+                    <ul>
+                      {compareData.tradeoffs.map((t, idx) => (
+                        <li key={idx}>{t}</li>
+                      ))}
+                    </ul>
+                  )}
+                  {compareData.hiring_panel_notes && (
+                    <p><small>Panel note: {compareData.hiring_panel_notes}</small></p>
+                  )}
                 </div>
               )}
             </div>

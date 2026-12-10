@@ -31,8 +31,6 @@ export function getDocsUrl() {
 
 function getHeaders() {
   const headers = {};
-  const access = sessionStorage.getItem("review_access_key");
-  if (access) headers["X-Review-Key"] = access;
   const model = getGroqModel();
   if (model) {
     headers["X-Groq-Model"] = model;
@@ -75,7 +73,7 @@ export async function parseJobDescription(raw_text, title = "") {
 
 export async function parseSample(filename) {
   const res = await fetch(API_BASE + "/parser/parse-sample/" + encodeURIComponent(filename), {method: "POST", headers: getHeaders()});
-  if (!res.ok) throw new Error(res.status === 401 ? "Enter the workspace access key in API settings." : "Could not read the selected sample.");
+  if (!res.ok) throw new Error("Could not read the selected sample.");
   return res.json();
 }
 
@@ -238,6 +236,42 @@ export async function aiOptimizeResumeATS(resume, job) {
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.error?.message || err.detail || "Failed to run AI resume enhancement");
+  }
+  return res.json();
+}
+
+export async function compareCandidatesAI(candidateA, candidateB, job) {
+  const res = await fetch(`${API_BASE}/match/compare-ai`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...getHeaders(),
+    },
+    body: JSON.stringify({
+      candidate_a: candidateA,
+      candidate_b: candidateB,
+      job,
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error?.message || err.detail || "Failed to synthesize comparison");
+  }
+  return res.json();
+}
+
+export async function generateCoverLetter(resume, job, tone = "concise") {
+  const res = await fetch(`${API_BASE}/ats/cover-letter`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...getHeaders(),
+    },
+    body: JSON.stringify({ resume, job, tone }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error?.message || err.detail || "Failed to draft cover letter");
   }
   return res.json();
 }

@@ -148,3 +148,65 @@ def ai_optimize_for_ats(
         "model": orchestrator.model or settings.DEFAULT_GROQ_MODEL,
         "source": "fallback" if used_fallback["value"] else "groq",
     }
+
+
+class CoverLetterRequest(BaseModel):
+    resume: ParsedResume
+    job: JobDescription
+    tone: str = "concise"
+
+
+@router.post("/cover-letter")
+def generate_cover_letter(
+    request: CoverLetterRequest,
+    x_api_key: Optional[str] = Header(None, alias="X-Groq-API-Key"),
+    x_groq_model: Optional[str] = Header(None, alias="X-Groq-Model"),
+):
+    """Draft a tailored, grounded cover letter for the target role using Groq."""
+    orchestrator = LLMOrchestrator(api_key=x_api_key, model=x_groq_model)
+    used_fallback = {"value": False}
+    candidate_name = request.resume.name or "Candidate"
+    tone = request.tone if request.tone in {"concise", "enthusiastic", "executive"} else "concise"
+
+    def fallback(_text):
+        used_fallback["value"] = True
+        found, _ = SemanticSimilarityEngine.extract_keywords_coverage(
+            request.resume.raw_text or "", request.job.required_skills
+        )
+        matched = ", ".join(found[:5]) if found else "relevant technical experience"
+        return {
+            "cover_letter": (
+                f"Dear Hiring Team,\n\n"
+                f"I am excited to apply for the {request.job.title} role. My background includes {matched}, "
+                f"which aligns directly with your core requirements.\n\n"
+                f"Thank you for considering my application.\n\nBest regards,\n{candidate_name}"
+            )
+        }
+
+    system_prompt = (
+        f"You are a career coach drafting a {tone} cover letter. Base every claim strictly on the "
+        "candidate's resume—never invent metrics, companies, or skills. Return JSON with key "
+        "'cover_letter' containing a clean 3-paragraph letter."
+    )
+    user_prompt = (
+        f"Candidate Name: {candidate_name}\n"
+        f"Target Role: {request.job.title}\n"
+        f"Company: {request.job.company or 'Hiring Team'}\n"
+        f"Required Skills: {', '.join(request.job.required_skills)}\n"
+        f"Resume Text:\n{(request.resume.raw_text or '')[:6000]}"
+    )
+
+    result = orchestrator.call_structured_json(
+        system_prompt=system_prompt,
+        user_prompt=user_prompt,
+        mock_fallback_handler=fallback,
+    )
+    letter = str(result.get("cover_letter") or "").strip() if isinstance(result, dict) else ""
+    return {
+        "candidate_name": candidate_name,
+        "job_title": request.job.title,
+        "tone": tone,
+        "model": orchestrator.model or settings.DEFAULT_GROQ_MODEL,
+        "source": "fallback" if used_fallback["value"] else "groq",
+        "cover_letter": letter,
+    }

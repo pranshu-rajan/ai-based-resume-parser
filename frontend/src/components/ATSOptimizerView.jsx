@@ -1,6 +1,7 @@
 import { useState } from "react"
 import {
   aiOptimizeResumeATS,
+  generateCoverLetter,
   parseResumeFile,
   parseSample,
   optimizeResumeATS,
@@ -17,6 +18,10 @@ export default function ATSOptimizerView({ job, samples }) {
   const [edits, setEdits] = useState([])
   const [aiSummary, setAiSummary] = useState("")
   const [aiSource, setAiSource] = useState("")
+  const [coverTone, setCoverTone] = useState("concise")
+  const [coverLetter, setCoverLetter] = useState("")
+  const [coverSource, setCoverSource] = useState("")
+  const [copied, setCopied] = useState(false)
   async function load(read) {
     setBusy("Reading document…")
     setError("")
@@ -27,6 +32,9 @@ export default function ATSOptimizerView({ job, samples }) {
     setEdits([])
     setAiSummary("")
     setAiSource("")
+    setCoverLetter("")
+    setCoverSource("")
+    setCopied(false)
     try {
       const result = await read()
       setResume(result)
@@ -81,6 +89,25 @@ export default function ATSOptimizerView({ job, samples }) {
           text: item.improved_bullet,
           status: "pending",
         })),
+      )
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy("")
+    }
+  }
+  async function draftCoverLetter() {
+    setBusy("Drafting cover letter with Groq…")
+    setError("")
+    setCopied(false)
+    const input = { ...resume, raw_text: draft }
+    try {
+      const result = await generateCoverLetter(input, job, coverTone)
+      setCoverLetter(result.cover_letter || "")
+      setCoverSource(
+        result.source === "groq"
+          ? `Groq (${result.model})`
+          : "Local fallback (no Groq key)",
       )
     } catch (err) {
       setError(err.message)
@@ -173,6 +200,8 @@ export default function ATSOptimizerView({ job, samples }) {
                     setEdits([])
                     setAiSummary("")
                     setAiSource("")
+                    setCoverLetter("")
+                    setCoverSource("")
                   }}
                 />
               </label>
@@ -191,6 +220,22 @@ export default function ATSOptimizerView({ job, samples }) {
               >
                 AI Enhance (Groq)
               </button>
+              <button
+                disabled={!!busy || !job || !draft.trim()}
+                onClick={draftCoverLetter}
+              >
+                Draft cover letter (Groq)
+              </button>
+              <select
+                aria-label="Cover letter tone"
+                disabled={!!busy}
+                value={coverTone}
+                onChange={(e) => setCoverTone(e.target.value)}
+              >
+                <option value="concise">Concise tone</option>
+                <option value="enthusiastic">Enthusiastic tone</option>
+                <option value="executive">Executive tone</option>
+              </select>
               <button
                 disabled={!!busy || !job || !draft.trim()}
                 onClick={() => review(true)}
@@ -231,6 +276,26 @@ export default function ATSOptimizerView({ job, samples }) {
             {aiSource && <small>{aiSource}</small>}
           </div>
           <p>{aiSummary}</p>
+        </section>
+      )}
+      {coverLetter && (
+        <section>
+          <div className="bar">
+            <h2>Tailored cover letter</h2>
+            <div className="actions">
+              {coverSource && <small>{coverSource}</small>}
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(coverLetter)
+                  setCopied(true)
+                }}
+              >
+                {copied ? "Copied" : "Copy letter"}
+              </button>
+            </div>
+          </div>
+          <pre>{coverLetter}</pre>
         </section>
       )}
       {!!edits.length && (
