@@ -61,4 +61,20 @@ class Settings(BaseSettings):
     RATE_LIMIT_PER_MINUTE: int = int(os.getenv("RATE_LIMIT_PER_MINUTE", "120"))
     MAX_CONCURRENT_EVALUATIONS: int = int(os.getenv("MAX_CONCURRENT_EVALUATIONS", "4"))
 
+    # Multi-Agent Orchestration (LangGraph + PydanticAI)
+    AGENT_MAX_ITERATIONS: int = int(os.getenv("AGENT_MAX_ITERATIONS", "1"))
+    AGENT_HITL_ENABLED: bool = os.getenv("AGENT_HITL_ENABLED", "false").lower() == "true"
+    AGENT_HITL_LOWER_BOUND: float = float(os.getenv("AGENT_HITL_LOWER_BOUND", "55.0"))
+    AGENT_HITL_UPPER_BOUND: float = float(os.getenv("AGENT_HITL_UPPER_BOUND", "75.0"))
+    AGENT_CHECKPOINTER_BACKEND: str = os.getenv("AGENT_CHECKPOINTER_BACKEND", "memory")
+
+    # Model Context Protocol (MCP)
+    MCP_SERVER_NAME: str = os.getenv("MCP_SERVER_NAME", "TalentIntel-MCP")
+    MCP_TRANSPORT: str = os.getenv("MCP_TRANSPORT", "stdio")
+    MCP_ENABLE_EXTERNAL_VERIFICATION: bool = os.getenv("MCP_ENABLE_EXTERNAL_VERIFICATION", "false").lower() == "true"
+
+    # Hybrid Vector Search
+    VECTOR_SEARCH_ENABLED: bool = os.getenv("VECTOR_SEARCH_ENABLED", "true").lower() == "true"
+    VECTOR_EMBEDDING_DIM: int = int(os.getenv("VECTOR_EMBEDDING_DIM", "256"))
+
 settings = Settings()

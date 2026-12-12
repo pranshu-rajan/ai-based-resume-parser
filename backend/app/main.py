@@ -13,7 +13,7 @@ from app.config import settings
 from app.db.session import init_db, get_db, engine
 from app.db.repository import DataRepository
 from app.core.logger import logger
-from app.api.v1.endpoints import parser, jobs, match, ats_optimizer, groq_tools
+from app.api.v1.endpoints import parser, jobs, match, ats_optimizer, groq_tools, agents, a2a
 
 if engine.dialect.name == "sqlite":
     init_db()
@@ -123,6 +123,8 @@ app.include_router(parser.router, prefix=settings.API_V1_STR)
 app.include_router(match.router, prefix=settings.API_V1_STR)
 app.include_router(ats_optimizer.router, prefix=settings.API_V1_STR)
 app.include_router(groq_tools.router, prefix=settings.API_V1_STR)
+app.include_router(agents.router, prefix=settings.API_V1_STR)
+app.include_router(a2a.router)
 
 @app.get(f"{settings.API_V1_STR}/evaluations/history", tags=["History & Analytics"])
 def get_evaluation_history(db: Session = Depends(get_db), x_history_key: str = Header(default="")):

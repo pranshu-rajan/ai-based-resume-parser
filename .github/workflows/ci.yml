@@ -44,3 +44,9 @@ jobs:
       - run: python backend/tests/test_edge_cases.py
       - run: python backend/tests/test_api_endpoints.py
       - run: python backend/tests/test_review.py
+      - run: python -m pytest backend/tests/test_multi_agent_graph.py -v
+        env:
+          PYTHONPATH: backend
+      - run: python backend/tests/evals/harness.py
+        env:
+          PYTHONPATH: backend

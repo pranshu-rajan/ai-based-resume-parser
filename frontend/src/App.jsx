@@ -6,6 +6,7 @@ import ApiKeyModal from "./components/ApiKeyModal"
 import { fetchJobTemplates, fetchSampleResumes } from "./services/api"
 
 const ATSOptimizerView = lazy(() => import("./components/ATSOptimizerView"))
+const AgentWorkspace = lazy(() => import("./components/AgentWorkspace"))
 
 function useCatalogue(fetchItems) {
   const [items, setItems] = useState([])
@@ -45,6 +46,7 @@ export default function App() {
           {[
             ["recruiter", "Hiring review"],
             ["candidate", "My resume"],
+            ["agents", "Agent Studio"],
           ].map(([id, label]) => (
             <button
               key={id}
@@ -59,7 +61,11 @@ export default function App() {
       </header>
       <main>
         <h1>
-          {mode === "recruiter" ? "Review candidates" : "Review your resume"}
+          {mode === "recruiter"
+            ? "Review candidates"
+            : mode === "candidate"
+              ? "Review your resume"
+              : "Multi-Agent Studio"}
         </h1>
         {[roles, samples].map(
           (source, i) =>
@@ -80,13 +86,21 @@ export default function App() {
             job={job}
             samples={samples.items}
           />
-        ) : (
+        ) : mode === "candidate" ? (
           <Suspense fallback={<p role="status">Loading resume editor…</p>}>
-          <ATSOptimizerView
-            key={JSON.stringify(job)}
-            job={job}
-            samples={samples.items}
-          />
+            <ATSOptimizerView
+              key={JSON.stringify(job)}
+              job={job}
+              samples={samples.items}
+            />
+          </Suspense>
+        ) : (
+          <Suspense fallback={<p role="status">Loading Agent Studio…</p>}>
+            <AgentWorkspace
+              key={JSON.stringify(job)}
+              job={job}
+              samples={samples.items}
+            />
           </Suspense>
         )}
       </main>

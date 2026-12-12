@@ -275,3 +275,108 @@ export async function generateCoverLetter(resume, job, tone = "concise") {
   }
   return res.json();
 }
+
+export async function evaluateWithAgents(resume, job, rubric = null, hitlEnabled = false) {
+  const res = await fetch(`${API_BASE}/agents/evaluate`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...getHeaders(),
+    },
+    body: JSON.stringify({ resume, job, rubric, hitl_enabled: hitlEnabled }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error?.message || err.detail || "Multi-agent evaluation failed");
+  }
+  return res.json();
+}
+
+export async function resumeAgentHITL(threadId, decision) {
+  const res = await fetch(`${API_BASE}/agents/resume/${encodeURIComponent(threadId)}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...getHeaders(),
+    },
+    body: JSON.stringify(decision),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error?.message || err.detail || "Failed to resume HITL thread");
+  }
+  return res.json();
+}
+
+export async function streamAgentEvaluation(resume, job, onEvent, hitlEnabled = false) {
+  const res = await fetch(`${API_BASE}/agents/stream-evaluate`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...getHeaders(),
+    },
+    body: JSON.stringify({ resume, job, hitl_enabled: hitlEnabled }),
+  });
+  if (!res.ok || !res.body) {
+    throw new Error("Failed to stream multi-agent evaluation");
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const frames = buffer.split("\n\n");
+    buffer = frames.pop() || "";
+    for (const frame of frames) {
+      const dataLine = frame.split("\n").find((line) => line.startsWith("data:"));
+      if (dataLine && onEvent) {
+        try {
+          onEvent(JSON.parse(dataLine.slice(5).trim()));
+        } catch {
+          // Ignore malformed SSE keepalive frames
+        }
+      }
+    }
+  }
+}
+
+export async function searchTalentPool(query, requiredSkills = [], topK = 5) {
+  const res = await fetch(`${API_BASE}/agents/talent-search`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...getHeaders(),
+    },
+    body: JSON.stringify({ query, required_skills: requiredSkills, top_k: topK }),
+  });
+  if (!res.ok) {
+    throw new Error("Failed to search hybrid talent pool");
+  }
+  return res.json();
+}
+
+export async function fetchMCPCapabilities() {
+  const res = await fetch(`${API_BASE}/agents/mcp-tools`);
+  if (!res.ok) {
+    throw new Error("Failed to fetch MCP capabilities");
+  }
+  return res.json();
+}
+
+export async function optimizeATSWithAgents(resume, job) {
+  const res = await fetch(`${API_BASE}/agents/ats-optimize`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...getHeaders(),
+    },
+    body: JSON.stringify({ resume, job }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error?.message || err.detail || "ATS multi-agent optimization failed");
+  }
+  return res.json();
+}
