@@ -67,6 +67,19 @@ export default function App() {
               ? "Review your resume"
               : "Multi-Agent Studio"}
         </h1>
+        <details className="how-it-works">
+          <summary>
+            <strong>How TalentIntel evaluates resumes</strong> — 6-stage grounded multi-agent pipeline
+          </summary>
+          <p>
+            <small>
+              1. <strong>Document &amp; Guardrail:</strong> Extracts text from PDF/DOCX/TXT and blocks prompt-injection overrides.{" "}
+              2. <strong>MCP Evidence &amp; Vector Index:</strong> Locates exact verbatim passages (preserving C++, C#, .NET, CI/CD) and indexes into the Hybrid RRF store.{" "}
+              3. <strong>Parallel Specialists:</strong> Technical Assessor (35%) and Impact/Tenure Assessor (25% Exp, 20% Impact, 10% Edu, 10% Trajectory) score independently.{" "}
+              4. <strong>Adversarial Skeptic &amp; Judge:</strong> Challenges score gaps, loops for re-verification if needed, and supports Human-in-the-Loop approval in <strong>Agent Studio</strong>.
+            </small>
+          </p>
+        </details>
         {[roles, samples].map(
           (source, i) =>
             source.error && (

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import AgentPipelineDiagram from "./AgentPipelineDiagram"
 import {
   evaluateWithAgents,
   fetchMCPCapabilities,
@@ -181,6 +182,12 @@ export default function AgentWorkspace({ job, samples }) {
         </div>
         {error && <p role="alert">{error}</p>}
 
+        <AgentPipelineDiagram
+          traces={traces}
+          busy={busy}
+          hitlPaused={Boolean(hitlThread)}
+        />
+
         {traces.length > 0 && (
           <div style={{ marginTop: "1rem" }}>
             <h3>Agent Execution Trace</h3>
@@ -236,12 +243,69 @@ export default function AgentWorkspace({ job, samples }) {
               {evaluation.name} — {evaluation.overall_score}% ({evaluation.match_tier})
             </h3>
             <p>{evaluation.verdict}</p>
+
+            {evaluation.score_breakdown && (
+              <div className="score-grid">
+                {[
+                  ["Skills (35%)", evaluation.score_breakdown.skills_score],
+                  ["Experience (25%)", evaluation.score_breakdown.experience_score],
+                  ["Impact / STAR (20%)", evaluation.score_breakdown.impact_score],
+                  ["Education (10%)", evaluation.score_breakdown.education_score],
+                  ["Trajectory (10%)", evaluation.score_breakdown.trajectory_score],
+                  ["Hybrid Similarity", evaluation.score_breakdown.semantic_similarity],
+                ].map(([label, val]) => (
+                  <div className="score-card" key={label}>
+                    <div className="pipeline-head">
+                      <small>{label}</small>
+                      <strong>{Math.round(val ?? 0)}%</strong>
+                    </div>
+                    <div className="score-bar">
+                      <div className="score-fill" style={{ width: `${Math.min(100, Math.max(0, val || 0))}%` }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
             <p>
               <small>
                 Verified skills: {(evaluation.matching_skills || []).join(", ") || "None"} · Missing:{" "}
                 {(evaluation.missing_skills || []).join(", ") || "None"}
               </small>
             </p>
+
+            {evaluation.evidence && Object.keys(evaluation.evidence).length > 0 && (
+              <details style={{ marginTop: "0.5rem" }}>
+                <summary>Grounded Evidence Passages ({Object.keys(evaluation.evidence).length})</summary>
+                {Object.entries(evaluation.evidence).map(([skill, passage]) => (
+                  <blockquote key={skill}>
+                    <strong>{skill}:</strong> {passage}
+                  </blockquote>
+                ))}
+              </details>
+            )}
+
+            {evaluation.red_flags?.length > 0 && (
+              <div style={{ marginTop: "0.5rem" }}>
+                <strong>Red Flags &amp; Gaps</strong>
+                <ul>
+                  {evaluation.red_flags.map((rf, i) => (
+                    <li key={i}>{rf}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {evaluation.recommended_interview_questions?.length > 0 && (
+              <details style={{ marginTop: "0.5rem" }}>
+                <summary>Recommended Interview Questions ({evaluation.recommended_interview_questions.length})</summary>
+                <ul>
+                  {evaluation.recommended_interview_questions.map((q, i) => (
+                    <li key={i}>{q}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
           </article>
         )}
 
@@ -257,6 +321,13 @@ export default function AgentWorkspace({ job, samples }) {
                 Rejected ungrounded: {atsResult.report.rejected_ungrounded_count || 0}
               </small>
             </p>
+            {atsResult.report.star_improvements?.map((item, idx) => (
+              <blockquote key={idx}>
+                <div><small>Original:</small> {item.original_bullet}</div>
+                <div><small>Verified Improvement:</small> <strong>{item.improved_bullet}</strong></div>
+                <div><small>{item.rationale}</small></div>
+              </blockquote>
+            ))}
           </article>
         )}
       </section>
